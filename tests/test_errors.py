@@ -36,9 +36,10 @@ def test_richards_kernel_matches_numpy():
     x = rng.uniform(20.0, 4000.0, 200)
     ratio = rng.choice([1.0, 1.36], 200)
     r20 = rng.uniform(1.0, 30.0, 200)
+    # atol: at the second case the formula itself is only good to about 1e-9 s-1, and the last bits differ between CPUs
     for dw, kex, papb in [(500.0, 1000.0, 0.05), (9000.0, 5.0, 0.249), (1.0, 12000.0, 0.001)]:
         assert np.allclose(cpmg.richards(x, ratio, dw, kex, papb, r20),
-                           cpmg._richards_numpy(x, ratio, dw, kex, papb, r20), rtol=1e-12, atol=1e-10)
+                           cpmg._richards_numpy(x, ratio, dw, kex, papb, r20), rtol=1e-12, atol=1e-8)
 
 
 def test_jobs_do_not_change_the_fit():

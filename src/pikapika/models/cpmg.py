@@ -32,8 +32,11 @@ def _richards_numpy(inv_tcp, field_ratio, dw, kex, papb, r20):
     norm = np.hypot(psi, zeta)
     ratio = (kex**2 + dwf**2) / norm
     d_plus, d_minus = 0.5 * (ratio + 1), 0.5 * (ratio - 1)
-    eta_plus = np.sqrt(np.maximum(0.5 * (norm + psi), 0)) / inv_tcp
-    eta_minus = np.sqrt(np.maximum(0.5 * (norm - psi), 0)) / inv_tcp
+    # the smaller of (norm +- psi)/2 by division: subtracting two nearly equal numbers loses precision
+    big = 0.5 * (norm + np.abs(psi))
+    small = zeta**2 / (4 * big)
+    eta_plus = np.sqrt(np.where(psi >= 0, big, small)) / inv_tcp
+    eta_minus = np.sqrt(np.where(psi >= 0, small, big)) / inv_tcp
     large = eta_plus > 700  # cosh would overflow
     arg = d_plus * np.cosh(np.where(large, 0, eta_plus)) - d_minus * np.cos(eta_minus)
     acosh = np.where(large, eta_plus + np.log(d_plus), np.arccosh(np.maximum(arg, 1)))

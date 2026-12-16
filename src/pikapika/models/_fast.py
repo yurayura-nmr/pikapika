@@ -11,12 +11,15 @@ def richards_kernel(inv_tcp, ratio, r20, dw, kex, papb):
     for i in range(inv_tcp.size):
         dwf = dw * ratio[i]
         psi = kex**2 - dwf**2
-        norm = np.hypot(psi, 2 * dwf * kex * root)
+        zeta = 2 * dwf * kex * root
+        norm = np.hypot(psi, zeta)
         share = (kex**2 + dwf**2) / norm
         d_plus = 0.5 * (share + 1)
         d_minus = 0.5 * (share - 1)
-        eta_plus = np.sqrt(max(0.5 * (norm + psi), 0.0)) / inv_tcp[i]
-        eta_minus = np.sqrt(max(0.5 * (norm - psi), 0.0)) / inv_tcp[i]
+        big = 0.5 * (norm + abs(psi))  # the smaller one by division, as in cpmg._richards_numpy
+        small = zeta**2 / (4 * big)
+        eta_plus = np.sqrt(big if psi >= 0 else small) / inv_tcp[i]
+        eta_minus = np.sqrt(small if psi >= 0 else big) / inv_tcp[i]
         if eta_plus > 700:  # cosh would overflow
             value = eta_plus + np.log(d_plus)
         else:
