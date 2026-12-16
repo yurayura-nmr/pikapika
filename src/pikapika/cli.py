@@ -1,0 +1,140 @@
+import argparse
+from pathlib import Path
+
+
+def _extract(args) -> None:
+    from .extract import load, write_input
+
+    if args.output.exists() and not args.overwrite:
+        raise SystemExit(f"{args.output} exists; choose another name or add --overwrite")
+    try:
+        text, report = write_input([load(f, args.noise) for f in args.listing], args.model.upper(), args.shared,
+                                   args.temperature)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"extract: {exc}") from None
+    args.output.write_text(text, newline="\n")
+    print(f"{args.output}: {report['residues']} residues")
+    for f in report["fields"]:
+        print(f"  field {f['field']:g} MHz: {f['residues']} residues, errors from {f['error_from']}")
+        for name, reason in f["left_out"].items():
+            print(f"    {name}: {reason}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="pikapika")
+    p.add_argument("--version", action="store_true")
+    sub = p.add_subparsers(dest="command")
+    f = sub.add_parser("fit", help="fit a pika.in file")
+    f.add_argument("input", type=Path)
+    f.add_argument("--model", help="fit with another two-state CPMG model, e.g. CPMG_RICHARDS")
+    f.add_argument("--exclude", metavar="NAMES", help="data sets to leave out, comma separated")
+    f.add_argument("--starts", type=int, default=30, help="random starts per cluster")
+    f.add_argument("--seed", type=int, default=0)
+    f.add_argument("--json", type=Path, help="write the full result here")
+    f.add_argument("--mc", type=int, default=0, metavar="N", help="Monte Carlo errors from N repeats")
+    f.add_argument("--jobs", type=int, default=1, help="parallel processes for independent clusters and repeats (physical cores or fewer)")
+    f.add_argument("--plots", type=Path, metavar="FILE", help="plot data and fitted curves (.pdf or .png)")
+    f.add_argument("--figures", type=Path, metavar="FILE",
+                   help="figures for publication (.pdf or .png): data, error bars and curves only")
+    f.add_argument("--ylim", type=float, nargs=2, metavar=("MIN", "MAX"), help="y range of every panel of --figures")
+    f.add_argument("--csv", type=Path, help="write the parameters as a table")
+    g = sub.add_parser("plot", help="plot a saved result without fitting again")
+    g.add_argument("input", type=Path)
+    g.add_argument("result", type=Path, help="the file written by fit --json")
+    g.add_argument("-o", "--output", type=Path, required=True, help=".pdf or .png")
+    g.add_argument("--publication", action="store_true",
+                   help="figures for publication: data, error bars and curves only")
+    g.add_argument("--ylim", type=float, nargs=2, metavar=("MIN", "MAX"),
+                   help="y range of every panel, with --publication")
+    e = sub.add_parser("extract", help="make a CPMG pika.in from a peak list and spectra")
+    e.add_argument("listing", type=Path, nargs="+",
+                   help="text file with FIELD, PEAKLIST (.xpk) and SPECTRUM (.nv file, T, 1/tcp) lines; one per field")
+    e.add_argument("-o", "--output", type=Path, required=True, help="the input file to write")
+    e.add_argument("--noise", type=Path, metavar="XPK",
+                   help="empty boxes for the noise estimate (default: from planes recorded twice)")
+    e.add_argument("--model", default="CPMG_RICHARDS", help="CPMG_RICHARDS (default) or CPMG_MEIBOOM")
+    e.add_argument("--shared", action="store_true", help="one kex (and pa*pb) for all residues")
+    e.add_argument("--temperature", type=float, default=298.0, help="K, written to the file")
+    e.add_argument("--overwrite", action="store_true", help="replace the output file if it exists")
+    u = sub.add_parser("ui", help="open the web page for fitting (this machine only)")
+    u.add_argument("--port", type=int, default=8765)
+    u.add_argument("--no-browser", action="store_true")
+    u.add_argument("--spectra", type=Path, action="append", default=[], metavar="FOLDER",
+                   help="folder with planes (.nv) and list.in, or a list file; "
+                        "hovering a CPMG point shows its peak; repeat per field")
+    sub.add_parser("mcp", help="serve the agent tools over stdin/stdout (Model Context Protocol)")
+    args = p.parse_args(argv)
+    if args.command == "extract":
+        _extract(args)
+        return
+    if args.version:
+        from . import __version__
+
+        print(__version__)
+    if args.command == "fit":
+        from .fit.engine import fit
+        from .io.inputfile import read_input
+
+        doc = read_input(args.input)
+        if args.exclude:
+            from .api import exclude
+
+            doc = exclude(doc, [n.strip() for n in args.exclude.split(",") if n.strip()])
+        if args.model:
+            from .api import convert
+
+            doc = convert(doc, args.model.upper())
+        res = fit(doc, starts=args.starts, seed=args.seed, jobs=args.jobs)
+        if args.mc:
+            from .fit.errors import monte_carlo
+
+            res = monte_carlo(doc, res, args.mc, seed=args.seed, jobs=args.jobs)
+        for name, s in res.sets.items():
+            values = "  ".join(
+                f"{k}={v:.6g}" + (f"+-{s.se[k]:.2g}" if s.se else "") for k, v in s.params.items())
+            print(f"{name:12s} chi2={s.chi2:10.4g}  {values}")
+        dof = res.n_points - res.n_free
+        print(f"total chi2={res.chi2:.6g}  DoF={dof}  chi2/DoF={res.chi2 / dof:.6g}")
+        if not doc.weighted:
+            print("the input has no errors: chi2 is the plain sum of squares")
+        if args.json:
+            args.json.write_text(res.model_dump_json(indent=2), encoding="utf-8")
+        if args.csv:
+            from .report.table import save_csv
+
+            save_csv(res, args.csv)
+        if args.plots:
+            _plot(doc, res, args.plots)
+        if args.figures:
+            _plot(doc, res, args.figures, "publication", args.ylim)
+    if args.command == "ui":
+        from .server.ui import serve
+
+        serve(args.port, open_browser=not args.no_browser, spectra=args.spectra)
+    if args.command == "mcp":
+        from .server.mcp import serve
+
+        serve()
+    if args.command == "plot":
+        from .io.inputfile import read_input
+        from .schemas.fit import FitResult
+
+        doc = read_input(args.input)
+        res = FitResult.model_validate_json(args.result.read_text(encoding="utf-8"))
+        from .api import convert, models_for
+
+        if res.function in models_for(doc):
+            doc = convert(doc, res.function)
+        missing = set(res.sets) - set(doc.sets)
+        if res.function != doc.function or missing:
+            p.error(f"{args.result.name} is not a result for {args.input.name}")
+        _plot(doc, res, args.output, "publication" if args.publication else "analysis", args.ylim)
+
+
+def _plot(doc, res, path: Path, style: str = "analysis", ylim=None) -> None:
+    try:
+        from .report.plots import save_plots
+    except ImportError:
+        raise SystemExit("plotting needs matplotlib: pip install pikapika[plot]") from None
+    for written in save_plots(doc, res, path, style=style, ylim=ylim):
+        print(f"wrote {written}")

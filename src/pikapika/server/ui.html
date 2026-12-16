@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pika²</title>
+<style>
+:root { color-scheme: light; --bg:#fff; --card:#f7f7f7; --ink:#191919; --muted:#666; --grid:#e5e5e5;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --warn:#8a5a00; --warnbg:#fff4d6; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --bg:#191919; --card:#222; --ink:#efefef;
+  --muted:#9c9c9c; --grid:#333; --s1:#338ced; --s2:#e76624; --s3:#00a888; --warn:#f2c14e; --warnbg:#332a12; } }
+* { box-sizing: border-box; }
+body { margin:0; padding:20px; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, sans-serif; }
+h1 { font-size:20px; margin:0 0 12px; }
+.row { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-bottom:12px; }
+label { display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--muted); }
+input, button, select { font:inherit; color:var(--ink); background:var(--card); border:1px solid var(--grid);
+  border-radius:6px; padding:6px 10px; }
+input[type=number] { width:90px; }
+button { cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
+button.primary { background:var(--s1); color:#fff; border-color:var(--s1); }
+#status { color:var(--muted); }
+#found { margin-bottom:4px; }
+details { margin:-4px 0 12px; } summary { cursor:pointer; color:var(--muted); font-size:13px; }
+details p { font-size:12px; color:var(--muted); margin:6px 0; max-width:60em; } details .row { margin-bottom:6px; }
+label.inline { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--ink); }
+#measured { font-size:13px; white-space:pre-line; margin-bottom:6px; }
+fieldset { border:1px solid var(--grid); border-radius:6px; margin:0 0 10px; }
+legend { font-size:12px; color:var(--muted); } legend button { padding:0 8px; font-size:12px; }
+#boxes { display:flex; flex-wrap:wrap; gap:4px 14px; max-height:110px; overflow:auto; }
+#boxes label { flex-direction:row; align-items:center; gap:4px; font-size:13px; color:var(--ink); cursor:pointer; }
+#sharing { margin:0 0 10px; }
+#sharing .scroll { max-height:45vh; margin-top:6px; } #sharing table { width:auto; }
+#sharing td, #sharing th { padding:2px 4px; } #sharing select { padding:1px 4px; font-size:12px; }
+#sharing select.changed { border-color:var(--s2); box-shadow:0 0 0 1px var(--s2); }
+/* shift differences and intrinsic rates: nearly always one per residue, so kept in the background */
+#sharing select.rare { opacity:.35; } #sharing select.rare:hover, #sharing select.rare:focus { opacity:1; }
+#sharing th.rare { font-weight:normal; opacity:.55; }
+/* optional names for the fields, out of the way until wanted */
+#mhzbox { flex-direction:row; align-items:center; gap:4px; opacity:.35; margin-top:4px; }
+#mhzbox:hover, #mhzbox:focus-within { opacity:1; } #mhzbox[hidden] { display:none; }
+#sharing th { cursor:default; z-index:1; } #sharing th select { display:block; margin-left:auto; }
+#sharing td:first-child { cursor:pointer; user-select:none; }
+#sharing tr.picked td:first-child, #results tr.picked td:first-child { background:var(--s1); color:#fff; }
+td sup { margin-left:3px; color:var(--s2); }
+#params { white-space:pre-wrap; margin-bottom:6px; }
+.tiles { display:flex; flex-wrap:wrap; gap:10px; }
+.tile { background:var(--card); border-radius:8px; padding:8px 14px; }
+.tile b { display:block; font-size:20px; } .tile span { font-size:12px; color:var(--muted); }
+.warn { background:var(--warnbg); color:var(--warn); border-radius:6px; padding:6px 10px; margin:6px 0; }
+#main { display:grid; grid-template-columns:minmax(260px, 2fr) minmax(320px, 3fr); gap:20px; margin-top:12px; }
+@media (max-width: 800px) { #main { grid-template-columns:1fr; } }
+.scroll { overflow:auto; max-height:75vh; }
+table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+th, td { text-align:right; padding:4px 8px; border-bottom:1px solid var(--grid); white-space:nowrap; }
+th:first-child, td:first-child { text-align:left; }
+th { position:sticky; top:0; background:var(--bg); cursor:pointer; font-size:12px; color:var(--muted); }
+tbody tr { cursor:pointer; } tbody tr:hover { background:var(--card); }
+tbody tr[aria-selected=true] { background:var(--card); box-shadow:inset 3px 0 var(--s1); }
+svg { width:100%; height:auto; display:block; margin-bottom:14px; }
+svg text { fill:var(--muted); font-size:11px; }
+.legend { display:flex; gap:14px; font-size:12px; flex-wrap:wrap; }
+.legend i { display:inline-block; width:10px; height:10px; margin-right:5px; }
+#tip { position:fixed; pointer-events:none; background:var(--card); border:1px solid var(--grid);
+  border-radius:6px; padding:4px 8px; font-size:12px; display:none; white-space:pre; }
+#peak { position:fixed; left:16px; bottom:16px; background:var(--bg); border:1px solid var(--grid); border-radius:8px;
+  padding:8px 10px; box-shadow:0 4px 18px rgba(0,0,0,.25); font-size:12px; max-width:calc(100vw - 32px); }
+#peak .views { display:flex; gap:10px; } #peak svg { width:240px; margin:2px 0 0; } #peak svg text { font-size:10px; }
+#peak button { float:right; padding:0 8px; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<h1 title="pronounced pikapika">pika²</h1>
+<form class="row" id="form">
+  <label>Input file<input type="file" id="file" title="A text input file in the pika.in format"></label>
+  <label>Model<select id="model" disabled><option value="">from the file</option></select></label>
+  <label>Random starts<input type="number" id="starts" value="30" min="1" max="10000"></label>
+  <label>Monte Carlo repeats<input type="number" id="mc" value="0" min="0" max="10000"></label>
+  <label>Processes<input type="number" id="jobs" value="1" min="1" max="64"></label>
+  <label>Seed<input type="number" id="seed" value="0"></label>
+  <button class="primary" id="go">Fit</button>
+</form>
+<div class="row">
+  <label>Open a saved project<input type="file" id="open" accept=".json"></label>
+  <button type="button" id="keep" disabled>Save project</button>
+</div>
+<details id="spectra">
+  <summary>No input file yet? Start from spectra (CPMG)</summary>
+  <p>Select all files of one field together: the list file (list.in), the peak list (.xpk) and the planes
+    (.nv). A second field gets its own selection.</p>
+  <div class="row">
+    <label>Field 1<input type="file" id="field0" multiple></label>
+    <label>Field 2 (optional)<input type="file" id="field1" multiple></label>
+    <label>Empty boxes for noise (optional .xpk)<input type="file" id="noise"></label>
+  </div>
+  <div class="row">
+    <label class="inline"><input type="checkbox" id="shared"> one k<sub>ex</sub> and p<sub>A</sub>p<sub>B</sub> for all
+      residues</label>
+    <button type="button" id="measure">Measure peaks</button>
+  </div>
+</details>
+<div id="measured" role="status"></div>
+<div id="found" role="status"></div>
+<fieldset id="choose" hidden>
+  <legend>Residues to fit <span id="count"></span>
+    <button type="button" id="all">all</button> <button type="button" id="none">none</button></legend>
+  <div id="boxes"></div>
+</fieldset>
+<details id="sharing" hidden>
+  <summary>Sharing of parameters (local, global, groups)</summary>
+  <p>local: the residue has its own value. global: one value for all residues marked global. A, B, C ...: one value per
+    group; each parameter has its own groups. To set many at once, click residue names to select them and choose in the
+    top row. The menus start as the input file says.</p>
+  <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+</details>
+<div class="row"><button type="button" id="save" hidden>Download input file</button></div>
+<div id="status" role="status"></div>
+<section id="results" hidden>
+  <div class="tiles" id="tiles"></div>
+  <div id="warnings"></div>
+  <div class="row" style="margin-top:10px">
+    <button data-kind="pdf">Download plots (PDF)</button>
+    <button data-kind="figures" title="Data, error bars and curves only">Download figures for publication (PDF)</button>
+    <label title="Same range in every panel. Leave empty for automatic.">y range of figures
+      <input type="number" id="ymin" step="any" placeholder="auto"> to
+      <input type="number" id="ymax" step="any" placeholder="auto"></label>
+    <button data-kind="csv">Download table (CSV)</button>
+    <button data-kind="json">Download result (JSON)</button>
+  </div>
+  <div id="main">
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+    <div><h3 id="setname"></h3><div id="params"></div><div id="plots"></div>
+      <label id="mhzbox" hidden title="The input file holds only ratios between fields. Give the 1H frequency of field x1 to show MHz.">field x1 =
+        <input type="number" id="mhz" step="any" min="1" max="2000" placeholder="?"> MHz</label></div>
+  </div>
+</section>
+<div id="tip"></div>
+<div id="peak" hidden></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const token = location.hash.slice(1);
+const COLORS = ["var(--s1)", "var(--s2)", "var(--s3)"];
+let summary = null, selected = null, sortKey = null, sortDown = false, hasSpectra = false, shownPeak = "";
+const peaks = new Map();
+
+async function api(path, options = {}) {
+  const response = await fetch(path, { ...options, headers: { "X-Token": token } });
+  if (!response.ok) {
+    let message = response.statusText;
+    try { message = (await response.json()).error; } catch {}
+    throw new Error(message);
+  }
+  return response;
+}
+const getJSON = async path => (await api(path)).json();
+const fmt = v => v === null || v === undefined ? "" : Number(v.toPrecision(4)).toString();
+function el(tag, text, parent) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = text;
+  if (parent) parent.appendChild(node);
+  return node;
+}
+
+// parameter keys as they are written on paper; input files, CSV and JSON keep the keys
+const SYMBOLS = {
+  KEX: [["k", ["sub", "ex"]], "s⁻¹"], PB: [["p", ["sub", "B"]]],
+  PAPB: [["p", ["sub", "A"], "p", ["sub", "B"]]], DW: [["Δω"], "rad/s"],
+  PDW: [["p", ["sub", "A"], "p", ["sub", "B"], "Δω", ["sup", "2"]], "(rad/s)²"],
+  R20: [["R", ["sub", "2"], ["sup", "0"]], "s⁻¹"], R1: [["R", ["sub", "1"]], "s⁻¹"],
+  K: [["k"], "s⁻¹"], R1A: [["R", ["sub", "1,A"]], "s⁻¹"], R1B: [["R", ["sub", "1,B"]], "s⁻¹"],
+  KD: [["K", ["sub", "d"]], "M"], DD: [["Δδ"], "ppm"], N: [["n"]],
+};
+const PER = { R20: "field", R1: "field", DD: "nucleus" };
+// the parts of a symbol; the index is named only if there is more than one of its kind among `keys`
+function parts(key, keys) {
+  const [, base, index] = /^(.*?)(?:_(\d+))?$/.exec(key);
+  const out = [...(SYMBOLS[base.toUpperCase()]?.[0] ?? [base])];
+  if (index !== undefined && keys.some(k => k !== key && k.startsWith(base + "_")))
+    out.push(` (${Number(index) + 1})`);
+  return out;
+}
+function symbol(node, key, keys) {
+  for (const part of parts(key, keys))
+    if (typeof part === "string") node.appendChild(document.createTextNode(part));
+    else el(part[0], part[1], node);
+  const unit = SYMBOLS[key.replace(/_\d+$/, "").toUpperCase()]?.[1];
+  const [, base, index] = /^(.*?)(?:_(\d+))?$/.exec(key);
+  node.title = [key, unit, index !== undefined && PER[base.toUpperCase()] && `${PER[base.toUpperCase()]} ${Number(index) + 1}`]
+    .filter(Boolean).join(", ");
+  return node;
+}
+const plain = (key, keys) => parts(key, keys).map(p => typeof p === "string" ? p : p[1]).join("");
+
+const boxes = () => [...document.querySelectorAll("#boxes input")];
+function count() {
+  dirty = true;
+  const kept = boxes().filter(b => b.checked).length;
+  $("count").textContent = `(${kept} of ${boxes().length})`;
+  $("go").disabled = !kept;
+}
+function tickAll(value) { for (const box of boxes()) box.checked = value; count(); }
+$("all").onclick = () => tickAll(true);
+$("none").onclick = () => tickAll(false);
+
+let chosen = null;  // the input to fit: a chosen file, or one made from spectra
+let layout = null;  // parameter names and how the input shares them, for the chosen model
+let changes = {};  // what the user changed: {residue: {parameter: choice}}
+const picked = new Set();  // rows selected for setting many at once
+let inputSets = "", lastFit = null, dirty = false;
+const GROUPS = ["local", "global", "A", "B", "C", "D", "E", "F"];
+
+const choiceOf = (name, key, changed = changes) => changed[name]?.[key] ?? layout?.sets[name]?.[key];
+function setChoice(name, key, value) {
+  if (!layout.sets[name]?.[key]) return;
+  const row = changes[name] ??= {};
+  if (value === layout.sets[name][key]) delete row[key];
+  else row[key] = value;
+  if (!Object.keys(row).length) delete changes[name];
+  dirty = true;
+}
+// as the server takes it: {parameter: {choice: [residues]}}
+function compact(changed) {
+  const out = {};
+  for (const [name, row] of Object.entries(changed))
+    for (const [key, choice] of Object.entries(row)) ((out[key] ??= {})[choice] ??= []).push(name);
+  return out;
+}
+function marks() {
+  for (const row of document.querySelectorAll("#sharing tbody tr, #results tbody tr"))
+    row.classList.toggle("picked", picked.has(row.dataset.set));
+}
+function pick(name) {
+  if (!picked.delete(name)) picked.add(name);
+  marks();
+}
+
+// chemical shift differences (DW, PDW, Dd) and R2 rates
+const seldomShared = key => /^(p?dw|dd|r2)/i.test(key);
+const menuClass = (key, value, changed) =>
+  [changed ? "changed" : "", seldomShared(key) && value === "local" && !changed ? "rare" : ""].join(" ").trim();
+function sharingTable() {
+  const head = document.querySelector("#sharing thead"), body = document.querySelector("#sharing tbody");
+  head.replaceChildren(); body.replaceChildren();
+  $("sharing").hidden = !layout;
+  if (!layout) return;
+  const options = key => [...new Set([...GROUPS, ...Object.values(layout.sets).map(s => s[key]).filter(Boolean)])];
+  const top = el("tr", null, head), every = el("th", "set selected", top);
+  every.title = "click to select or unselect all rows";
+  every.onclick = () => {
+    const all = picked.size < Object.keys(layout.sets).length;
+    picked.clear();
+    if (all) for (const name of Object.keys(layout.sets)) picked.add(name);
+    marks();
+  };
+  for (const key of layout.columns) {
+    const cell = el("th", null, top);
+    symbol(cell, key, layout.columns);
+    const menu = el("select", null, cell);
+    if (seldomShared(key)) {
+      cell.className = menu.className = "rare";
+      cell.title = "usually one value per residue";
+    }
+    menu.setAttribute("aria-label", `set ${plain(key, layout.columns)} of the selected residues`);
+    menu.append(new Option("...", ""), ...options(key).map(o => new Option(o, o)));
+    menu.onchange = () => {
+      for (const name of picked) setChoice(name, key, menu.value);
+      sharingTable();
+    };
+  }
+  for (const [name, params] of Object.entries(layout.sets)) {
+    const row = el("tr", null, body);
+    row.dataset.set = name;
+    el("td", name, row).onclick = () => pick(name);
+    for (const key of layout.columns) {
+      const cell = el("td", null, row);
+      if (!params[key]) continue;
+      const menu = el("select", null, cell);
+      menu.setAttribute("aria-label", `${plain(key, layout.columns)} of ${name}`);
+      menu.append(...options(key).map(o => new Option(o, o)));
+      menu.value = choiceOf(name, key);
+      menu.className = menuClass(key, menu.value, changes[name]?.[key]);
+      menu.onchange = () => {
+        setChoice(name, key, menu.value);
+        menu.className = menuClass(key, menu.value, changes[name]?.[key]);
+      };
+    }
+  }
+  marks();
+}
+
+// the sharing as the chosen model sees it
+async function loadLayout() {
+  const file = chosen, model = $("model").value;
+  const info = await (await api("/api/inspect?" + new URLSearchParams({ model }), { method: "POST", body: file })).json();
+  if (file !== chosen) return;
+  layout = info.sharing ?? null;
+  sharingTable();
+}
+$("model").addEventListener("change", () => {
+  dirty = true;
+  loadLayout().catch(error => $("status").textContent = error.message);
+});
+
+// say what the input is as soon as there is one
+async function take(file) {
+  chosen = file;
+  $("found").textContent = "";
+  $("go").disabled = false;
+  $("model").replaceChildren(new Option("from the file", ""));
+  $("model").disabled = true;
+  $("choose").hidden = true;
+  $("boxes").replaceChildren();
+  $("keep").disabled = !file;
+  $("save").hidden = true;
+  picked.clear();
+  layout = null;
+  sharingTable();
+  if (!file) return;
+  try {
+    const info = await (await api("/api/inspect", { method: "POST", body: file })).json();
+    if (file !== chosen) return;
+    const points = info.n_points, sets = info.sets.length;
+    const shared = info.shared_parameters;
+    $("found").textContent = !info.supported
+      ? `${file.name}: ${info.function || "no FUNCTION line"} is not supported`
+      : `${info.titles[info.function]}: ${sets} data set${sets === 1 ? "" : "s"}, ${points} points, `
+        + `shared parameters: ${shared.length ? "" : "none"}`;
+    if (info.supported) {
+      shared.forEach((key, i) => {
+        if (i) $("found").appendChild(document.createTextNode(", "));
+        symbol(el("span", null, $("found")), key, shared);
+      });
+      if (!info.has_errors) $("found").appendChild(document.createTextNode(", no errors in the file"));
+    }
+    $("go").disabled = !info.supported || !points;
+    $("save").hidden = !info.supported;
+    // changes stay when the new input has the same residues, e.g. after measuring the spectra again
+    const names = info.sets.map(s => s.name).join("\n");
+    if (names !== inputSets) { changes = {}; lastFit = null; }
+    inputSets = names;
+    layout = info.sharing ?? null;
+    sharingTable();
+    if (info.supported) {
+      $("model").replaceChildren(...info.models.map(m => new Option(info.titles[m], m, m === info.function, m === info.function)));
+      $("model").disabled = info.models.length < 2;
+      for (const set of info.sets) {
+        const label = el("label", null, $("boxes")), box = el("input", null, label);
+        box.type = "checkbox"; box.checked = true; box.value = set.name; box.onchange = count;
+        label.appendChild(document.createTextNode(set.name));
+      }
+      $("choose").hidden = false;
+      count();
+    }
+  } catch (error) {
+    $("found").textContent = `${file.name}: ${error.message}`;
+  }
+}
+
+$("file").addEventListener("change", () => {
+  $("measured").textContent = "";
+  take($("file").files[0] ?? null);
+});
+
+$("measure").onclick = async () => {
+  const picked = [["0", $("field0")], ["1", $("field1")], ["noise", $("noise")]]
+    .flatMap(([group, input]) => [...input.files].map(file => [group, file]));
+  if (!picked.some(([group]) => group !== "noise")) {
+    $("measured").textContent = "Choose the files of at least one field first.";
+    return;
+  }
+  $("measure").disabled = true;
+  try {
+    for (const [i, [group, file]] of picked.entries()) {
+      $("measured").textContent = `Reading file ${i + 1} of ${picked.length} ...`;
+      const query = new URLSearchParams({ group, name: file.name, first: i ? "0" : "1" });
+      await api("/api/upload?" + query, { method: "POST", body: file });
+    }
+    $("measured").textContent = "Measuring peaks ...";
+    const report = await (await api("/api/extract?shared=" + ($("shared").checked ? 1 : 0), { method: "POST" })).json();
+    peaks.clear(); shownPeak = ""; $("peak").hidden = true; hasSpectra = true;
+    $("measured").textContent = report.fields.map(f => {
+      const left = Object.entries(f.left_out);
+      return `${f.field} MHz: ${f.residues} residues, errors from ${f.error_from}`
+        + (left.length ? `; left out or incomplete: ${left.map(([n, why]) => `${n} (${why})`).join(", ")}` : "");
+    }).join("\n");
+    $("file").value = "";
+    $("results").hidden = true;
+    $("status").textContent = "";
+    await take(new File([report.input], "from_spectra.in"));
+  } catch (error) {
+    $("measured").textContent = error.message;
+  }
+  $("measure").disabled = false;
+};
+
+function saveAs(blob, name) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+// the input with the sharing and the residue choice written into it
+$("save").onclick = async () => {
+  const query = new URLSearchParams({ changes: JSON.stringify(compact(changes)) });
+  for (const box of boxes()) if (!box.checked) query.append("skip", box.value);
+  try {
+    const response = await api("/api/input?" + query, { method: "POST", body: chosen });
+    saveAs(await response.blob(), "input.in");
+    const info = $("model").value;
+    if ($("model").selectedIndex >= 0 && !$("found").textContent.startsWith(info + ":"))
+      $("status").textContent = `The input file keeps its own model; save the project to keep ${info}.`;
+  } catch (error) {
+    $("status").textContent = error.message;
+  }
+};
+
+// everything chosen on the page besides the input itself
+function choices() {
+  const out = {};
+  for (const key of ["starts", "mc", "jobs", "seed", "model"]) out[key] = $(key).value;
+  out.skip = boxes().filter(b => !b.checked).map(b => b.value);
+  out.changes = structuredClone(changes);
+  return out;
+}
+async function restore(saved) {
+  for (const key of ["starts", "mc", "jobs", "seed"]) $(key).value = saved[key];
+  if ([...$("model").options].some(o => o.value === saved.model)) $("model").value = saved.model;
+  await loadLayout();
+  for (const box of boxes()) box.checked = !saved.skip.includes(box.value);
+  changes = structuredClone(saved.changes ?? {});
+  picked.clear();
+  count();
+  sharingTable();
+}
+
+async function run() {
+  const file = chosen;
+  if (!file) { $("status").textContent = "Choose an input file, or start from spectra."; return; }
+  const used = choices(), query = new URLSearchParams({ name: file.name });
+  for (const key of ["starts", "mc", "jobs", "seed", "model"]) query.set(key, used[key]);
+  for (const name of used.skip) query.append("skip", name);
+  query.set("changes", JSON.stringify(compact(used.changes)));
+  $("go").disabled = true;
+  $("results").hidden = true;
+  try {
+    await api("/api/fit?" + query, { method: "POST", body: file });
+    lastFit = { ...used, layout };
+    await wait();
+  } catch (error) {
+    $("status").textContent = error.message;
+  }
+  $("go").disabled = boxes().length > 0 && !boxes().some(b => b.checked);
+}
+$("form").addEventListener("submit", event => { event.preventDefault(); run(); });
+
+// a project: the input, the choices, and the choices of the last fit, which is run again on opening
+$("keep").onclick = async () => {
+  const bytes = new Uint8Array(await chosen.arrayBuffer());
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 30000) text += String.fromCharCode(...bytes.subarray(i, i + 30000));
+  const project = { pikapika_project: 1, name: chosen.name, input: btoa(text), mhz: $("mhz").value, now: choices(), fitted: lastFit && { ...lastFit, layout: undefined } };
+  const stem = chosen.name.replace(/(\.pikapika)?\.[^.]*$/, "");
+  saveAs(new Blob([JSON.stringify(project, null, 1)], { type: "application/json" }), `${stem}.pikapika.json`);
+  dirty = false;
+};
+$("open").addEventListener("change", async () => {
+  const file = $("open").files[0];
+  if (!file) return;
+  try {
+    const project = JSON.parse(await file.text());
+    if (project.pikapika_project !== 1) throw new Error("not a pikapika project");
+    $("file").value = ""; $("measured").textContent = ""; $("status").textContent = "";
+    $("results").hidden = true;
+    summary = null; inputSets = ""; hasSpectra = false;
+    $("mhz").value = project.mhz || "";
+    await take(new File([Uint8Array.from(atob(project.input), c => c.charCodeAt(0))], project.name));
+    if (project.fitted) {
+      await restore(project.fitted);
+      await run();
+    }
+    await restore(project.now);
+    dirty = false;
+  } catch (error) {
+    $("status").textContent = `${file.name}: ${error.message}`;
+  }
+  $("open").value = "";
+});
+addEventListener("beforeunload", event => { if (dirty && Object.keys(changes).length) event.preventDefault(); });
+
+async function wait() {
+  for (;;) {
+    const job = await getJSON("/api/status");
+    hasSpectra = job.spectra;
+    if (job.status === "running") {
+      $("status").textContent = `Fitting ${job.name} ... ${job.seconds.toFixed(0)} s`;
+      await new Promise(resolve => setTimeout(resolve, 500));
+      continue;
+    }
+    if (job.status === "error") throw new Error(job.message);
+    if (job.status === "done") {
+      $("status").textContent = `${job.name}: finished in ${job.seconds.toFixed(1)} s`;
+      await show();
+    }
+    return;
+  }
+}
+
+async function show() {
+  summary = await getJSON("/api/result");
+  $("tiles").replaceChildren();
+  const named = [...$("model").options].find(o => o.value === summary.function);
+  const tiles = [["model", named ? named.text : summary.function], ["total \u03c7\u00b2", fmt(summary.chi2)],
+    ["degrees of freedom", summary.dof], ["reduced \u03c7\u00b2", fmt(summary.reduced_chi2)],
+    ["data sets", summary.sets.length]];
+  for (const [label, value] of tiles) {
+    const tile = el("div", null, $("tiles")); tile.className = "tile";
+    el("b", value, tile); el("span", label, tile);
+  }
+  $("warnings").replaceChildren();
+  // the reduced chi2 has its own tile: no need to repeat it as a warning here
+  // one line for all sets whose best fit was found only once
+  const once = /^only 1 of (\d+) starts reached the best fit for (.*): try more starts or another seed$/;
+  const sets = summary.warnings.map(n => once.exec(n)).filter(Boolean);
+  const notes = summary.warnings.filter(n => !n.startsWith("reduced chi2") && !once.test(n));
+  if (sets.length) notes.push(`best fit reached by only one start for ${sets.map(m => m[2]).join(", ")}: `
+    + "try more random starts or another seed");
+  const keys = [...new Set(summary.sets.flatMap(s => Object.keys(s.params)))];
+  const written = note => keys.reduce((text, k) => text.replaceAll(`${k} = `, `${plain(k, keys)} = `), note)
+    .replaceAll("chi2", "\u03c7\u00b2");
+  for (const note of notes)
+    el("div", written(note), $("warnings")).className = "warn";
+  $("results").hidden = false;
+  sortKey = null;
+  table();
+  await select(summary.sets[0].name);
+}
+
+function table() {
+  const names = [...new Set(summary.sets.flatMap(s => Object.keys(s.params)))].slice(0, 8);
+  const columns = [["set", s => s.name], ["chi2", s => s.chi2], ["chi2/N", s => s.chi2 / s.points],
+    ...names.map(n => [n, s => s.params[n]])];
+  const head = document.querySelector("#results thead"), body = document.querySelector("#results tbody");
+  head.replaceChildren(); body.replaceChildren();
+  const top = el("tr", null, head);
+  const keys = [...new Set(summary.sets.flatMap(s => Object.keys(s.params)))];
+  columns.forEach(([title], i) => {
+    const cell = el("th", null, top);
+    if (keys.includes(title)) symbol(cell, title, keys);
+    else cell.textContent = title.replace("chi2", "\u03c7\u00b2");
+    cell.onclick = () => { sortDown = sortKey === i ? !sortDown : false; sortKey = i; table(); };
+  });
+  const rows = [...summary.sets];
+  if (sortKey !== null) {
+    const value = columns[sortKey][1];
+    rows.sort((a, b) => {
+      const x = value(a), y = value(b);
+      const order = typeof x === "string" ? x.localeCompare(y, undefined, { numeric: true }) : (x ?? 0) - (y ?? 0);
+      return sortDown ? -order : order;
+    });
+  }
+  for (const s of rows) {
+    const row = el("tr", null, body);
+    row.tabIndex = 0;
+    row.setAttribute("aria-selected", s.name === selected);
+    row.dataset.set = s.name;
+    row.classList.toggle("picked", picked.has(s.name));
+    for (const [title, value] of columns) {
+      const cell = el("td", title === "set" ? value(s) : fmt(value(s)), row);
+      // mark shared values: g for global, else the group
+      const how = lastFit?.layout && title in s.params
+        && (lastFit.changes[s.name]?.[title] ?? lastFit.layout.sets[s.name]?.[title]);
+      if (how && how !== "local") el("sup", how === "global" ? "g" : how, cell);
+    }
+    row.onclick = e => e.ctrlKey || e.metaKey ? pick(s.name) : select(s.name);
+    row.onkeydown = e => { if (e.key === "Enter") select(s.name); };
+  }
+}
+
+const mhzQuery = () => $("mhz").value && $("mhz").checkValidity() ? "&mhz=" + $("mhz").value : "";
+$("mhz").onchange = () => { if (selected) select(selected); };
+
+async function select(name) {
+  selected = name;
+  table();
+  const detail = await getJSON("/api/set?name=" + encodeURIComponent(name) + mhzQuery());
+  if (name !== selected) return;
+  $("setname").textContent = name;
+  $("params").replaceChildren();
+  for (const [k, v] of Object.entries(detail.params)) {
+    const item = el("span", null, $("params"));
+    item.style.marginRight = "1.5em";
+    symbol(item, k, Object.keys(detail.params));
+    const error = detail.se && detail.se[k] ? ` ± ${Number(detail.se[k].toPrecision(2))}` : "";
+    item.appendChild(document.createTextNode(` = ${fmt(v)}${error}`));
+  }
+  $("plots").replaceChildren();
+  for (const series of detail.panels) draw(series, detail.x_label, detail.y_label);
+  $("mhzbox").hidden = !detail.panels.some(panel => panel.some(s => /^field x|MHz/.test(s.label)));
+}
+
+const NS = "http://www.w3.org/2000/svg";
+function svg(tag, attributes, parent) {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
+  parent.appendChild(node);
+  return node;
+}
+function ticks(low, high, count) {
+  const raw = (high - low) / count, power = 10 ** Math.floor(Math.log10(raw));
+  const step = power * [1, 2, 5, 10].find(m => m * power >= raw);
+  const out = [];
+  for (let v = Math.ceil(low / step) * step; v <= high + step * 1e-6; v += step) out.push(v);
+  return out;
+}
+function range(values) {
+  let low = Math.min(...values), high = Math.max(...values);
+  if (low === high) { low -= Math.abs(low) || 1; high += Math.abs(high) || 1; }
+  const pad = (high - low) * 0.05;
+  return [low - pad, high + pad];
+}
+function marker(kind, x, y, color, parent) {
+  const style = { fill: color, stroke: "var(--bg)", "stroke-width": 1 };
+  if (kind === 0) svg("circle", { cx: x, cy: y, r: 4, ...style }, parent);
+  else if (kind === 1) svg("rect", { x: x - 3.5, y: y - 3.5, width: 7, height: 7, ...style }, parent);
+  else svg("path", { d: `M${x},${y - 4.5}L${x + 4.5},${y + 3.5}L${x - 4.5},${y + 3.5}Z`, ...style }, parent);
+}
+
+// rates with their subscripts and superscripts; any other axis name as it is
+const AXIS_NAMES = {
+  "R2eff (1/s)": [["R"], ["2", "sub"], ["eff", "super"], [" (s"], ["\u22121", "super"], [")"]],
+  "R1rho (1/s)": [["R"], ["1\u03c1", "sub"], [" (s"], ["\u22121", "super"], [")"]],
+};
+function axisName(node, text) {
+  for (const [part, shift] of AXIS_NAMES[text] ?? [[text]]) {
+    const span = svg("tspan", shift ? { "baseline-shift": shift, style: "font-size:8px" } : {}, node);
+    span.textContent = part;
+  }
+}
+
+function draw(series, xLabel, yLabel) {
+  const cpmg = xLabel.startsWith("CPMG");
+  const W = 640, left = 62, right = 10, top = 8, mainH = 260, gap = 8, lowH = 80;
+  const H = top + mainH + gap + lowH + 34;
+  if (series.some(s => s.label)) {
+    const legend = el("div", null, $("plots")); legend.className = "legend";
+    series.forEach((s, i) => {
+      const item = el("span", null, legend), swatch = el("i", null, item);
+      swatch.style.background = COLORS[i];
+      if (i === 0) swatch.style.borderRadius = "50%";
+      if (i === 2) swatch.style.clipPath = "polygon(50% 0, 100% 100%, 0 100%)";
+      item.appendChild(document.createTextNode(s.label));
+    });
+  }
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": "data, fitted curve and residuals" }, $("plots"));
+  const [x0, x1] = range(series.flatMap(s => s.x));
+  const [y0, y1] = range(series.flatMap(s => [...s.curve_y, ...s.y.map((v, i) => v + (s.err ? s.err[i] : 0)),
+    ...s.y.map((v, i) => v - (s.err ? s.err[i] : 0))]));
+  const [r0, r1] = range([0, ...series.flatMap(s => s.residual)]);
+  const px = v => left + (v - x0) / (x1 - x0) * (W - left - right);
+  const py = v => top + (y1 - v) / (y1 - y0) * mainH;
+  const pr = v => top + mainH + gap + (r1 - v) / (r1 - r0) * lowH;
+  const label = (text, x, y, anchor, extra = {}) =>
+    svg("text", { x, y, "text-anchor": anchor, ...extra }, root).textContent = text;
+  for (const [scale, low, high, count] of [[py, y0, y1, 6], [pr, r0, r1, 3]])
+    for (const v of ticks(low, high, count)) {
+      svg("line", { x1: left, x2: W - right, y1: scale(v), y2: scale(v), stroke: "var(--grid)" }, root);
+      label(fmt(v), left - 6, scale(v) + 4, "end");
+    }
+  for (const v of ticks(x0, x1, 7)) {
+    svg("line", { x1: px(v), x2: px(v), y1: top, y2: top + mainH + gap + lowH, stroke: "var(--grid)" }, root);
+    label(fmt(v), px(v), H - 18, "middle");
+  }
+  svg("line", { x1: left, x2: W - right, y1: pr(0), y2: pr(0), stroke: "var(--muted)" }, root);
+  label(xLabel, (left + W - right) / 2, H - 4, "middle");
+  axisName(svg("text", { x: 11, y: top + mainH / 2, "text-anchor": "middle",
+    transform: `rotate(-90 11 ${top + mainH / 2})` }, root), yLabel);
+  const lowMid = top + mainH + gap + lowH / 2;
+  label(series[0].err ? "resid / err" : "resid", 11, lowMid, "middle", { transform: `rotate(-90 11 ${lowMid})` });
+  const points = [];
+  series.forEach((s, i) => {
+    const d = s.curve_x.map((v, k) => `${k ? "L" : "M"}${px(v)},${py(s.curve_y[k])}`).join("");
+    svg("path", { d, fill: "none", stroke: COLORS[i], "stroke-width": 2 }, root);
+    s.x.forEach((v, k) => {
+      if (s.err) svg("line", { x1: px(v), x2: px(v), y1: py(s.y[k] - s.err[k]), y2: py(s.y[k] + s.err[k]),
+        stroke: COLORS[i] }, root);
+      marker(i, px(v), py(s.y[k]), COLORS[i], root);
+      marker(i, px(v), pr(s.residual[k]), COLORS[i], root);
+      const text = `${s.label ? s.label + "\n" : ""}x ${fmt(v)}\ny ${fmt(s.y[k])}`
+        + (s.err ? ` ± ${fmt(s.err[k])}` : "") + `\nresidual ${fmt(s.residual[k])}`;
+      const source = cpmg ? { set: selected, inv_tcp: 2 * v, y: s.y[k] } : null;
+      points.push([px(v), py(s.y[k]), text, source], [px(v), pr(s.residual[k]), text, source]);
+    });
+  });
+  root.addEventListener("mousemove", event => {
+    const box = root.getBoundingClientRect(), scale = W / box.width;
+    const x = (event.clientX - box.left) * scale, y = (event.clientY - box.top) * scale;
+    let best = null, distance = 14 ** 2;
+    for (const p of points) {
+      const d = (p[0] - x) ** 2 + (p[1] - y) ** 2;
+      if (d < distance) { distance = d; best = p; }
+    }
+    const tip = $("tip");
+    tip.style.display = best ? "block" : "none";
+    if (best && best[3] && hasSpectra) showPeak(best[3]);
+    if (best) {
+      tip.textContent = best[2];
+      tip.style.left = Math.min(event.clientX + 12, innerWidth - 160) + "px";
+      tip.style.top = event.clientY + 12 + "px";
+    }
+  });
+  root.addEventListener("mouseleave", () => $("tip").style.display = "none");
+}
+
+// the spectrum around the peak behind a point; the panel stays until another point is hovered or it is closed
+let pending = 0;
+function showPeak(source) {
+  const query = new URLSearchParams(source).toString();
+  clearTimeout(pending);
+  if (query === shownPeak) return;
+  pending = setTimeout(async () => {
+    shownPeak = query;
+    if (!peaks.has(query)) peaks.set(query, getJSON("/api/peak?" + query).catch(() => null));
+    const found = await peaks.get(query);
+    if (query !== shownPeak) return;
+    const panel = $("peak");
+    panel.replaceChildren();
+    panel.hidden = false;
+    const close = el("button", "close", panel);
+    close.onclick = () => { panel.hidden = true; shownPeak = ""; };
+    if (!found) { el("div", "no spectrum for this point", panel); return; }
+    el("b", `${source.set}   1/tcp ${found.inv_tcp} /s   T ${found.delay} s`, panel);
+    const views = el("div", null, panel);
+    views.className = "views";
+    // the same contour levels for both, set by the noise, so the two can be compared
+    const top = Math.max(...found.reference.values.flat());
+    const levels = [];
+    for (let v = 6 * found.reference.noise; v < top; v *= 1.45) levels.push(v);
+    for (const [title, view] of [["this point", found.plane], ["reference (T = 0)", found.reference]]) {
+      const box = el("div", null, views);
+      el("div", `${title}: ${view.file}, S/N ${fmt(view.snr)}`, box);
+      contours(view, levels, box);
+    }
+  }, 120);
+}
+
+function contours(view, levels, parent) {
+  const rows = view.values.length, cols = view.values[0].length, W = 240, H = 200;
+  const left = 30, bottom = 16;
+  const px = c => left + (c + 0.5) / cols * (W - left - 2), py = r => 2 + (r + 0.5) / rows * (H - bottom - 2);
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "contour plot around the peak" }, parent);
+  svg("rect", { x: left, y: 2, width: W - left - 2, height: H - bottom - 2, fill: "none", stroke: "var(--grid)" }, root);
+  for (const sign of [1, -1]) {
+    for (const level of levels) {
+      let d = "";
+      for (let r = 0; r + 1 < rows; r++) for (let c = 0; c + 1 < cols; c++) {
+        const corner = [[c, r], [c + 1, r], [c + 1, r + 1], [c, r + 1]];
+        const value = corner.map(([x, y]) => sign * view.values[y][x] - level);
+        const cuts = [];
+        for (let i = 0; i < 4; i++) {
+          const j = (i + 1) % 4;
+          if ((value[i] > 0) !== (value[j] > 0)) {
+            const t = value[i] / (value[i] - value[j]);
+            cuts.push([px(corner[i][0] + t * (corner[j][0] - corner[i][0])),
+              py(corner[i][1] + t * (corner[j][1] - corner[i][1]))]);
+          }
+        }
+        for (let i = 0; i + 1 < cuts.length; i += 2) d += `M${cuts[i]}L${cuts[i + 1]}`;
+      }
+      if (d) svg("path", { d, fill: "none", stroke: sign > 0 ? "var(--s1)" : "var(--s2)", "stroke-width": 1 }, root);
+    }
+  }
+  // the box whose sum is the intensity
+  const cell = [(W - left - 2) / cols, (H - bottom - 2) / rows];
+  svg("rect", { x: px(view.col - view.box) - cell[0] / 2, y: py(view.row - view.box) - cell[1] / 2,
+    width: (2 * view.box + 1) * cell[0], height: (2 * view.box + 1) * cell[1], fill: "none",
+    stroke: "var(--ink)", "stroke-dasharray": "3 2" }, root);
+  for (const other of view.others) {
+    svg("circle", { cx: px(other.col), cy: py(other.row), r: 2.5, fill: "var(--muted)" }, root);
+    svg("text", { x: px(other.col) + 4, y: py(other.row) - 3 }, root).textContent = other.label;
+  }
+  const text = (value, x, y, anchor) => svg("text", { x, y, "text-anchor": anchor }, root).textContent = value;
+  text(view.x_ppm[0].toFixed(2), left, H - 4, "start");
+  text("1H ppm", (left + W) / 2, H - 4, "middle");
+  text(view.x_ppm[1].toFixed(2), W - 2, H - 4, "end");
+  text(view.y_ppm[0].toFixed(1), left - 3, 10, "end");
+  text("15N", left - 3, H / 2, "end");
+  text(view.y_ppm[1].toFixed(1), left - 3, H - bottom, "end");
+}
+
+document.querySelectorAll("[data-kind]").forEach(button => button.onclick = async () => {
+  button.disabled = true;
+  try {
+    const range = button.dataset.kind === "figures" ? "&ymin=" + $("ymin").value + "&ymax=" + $("ymax").value : "";
+    const response = await api("/api/download?kind=" + button.dataset.kind + range + mhzQuery());
+    const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition"))[1];
+    saveAs(await response.blob(), name);
+  } catch (error) {
+    $("status").textContent = error.message;
+  }
+  button.disabled = false;
+});
+
+// a fit that finished before the page was (re)loaded is still shown
+if (token) wait().catch(error => $("status").textContent = error.message);
+else $("status").textContent = "Open the address printed by `pikapika ui` (it ends in #...).";
+</script>
+</body>
+</html>

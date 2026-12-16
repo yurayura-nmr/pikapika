@@ -1,0 +1,269 @@
+"""A web page for fitting, served from this machine only. Standard library, no internet access.
+
+The browser sends the input file's bytes; the server never opens paths named by the page. Requests must carry the
+token printed at startup and name this host, so other web pages cannot drive the server.
+"""
+from __future__ import annotations
+
+import json
+import secrets
+import tempfile
+import threading
+import time
+import traceback
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from .. import api
+from ..io.inputfile import parse_input, rewrite
+
+MAX_UPLOAD = 20_000_000
+
+
+class State:
+    """One fit at a time; the last one stays available."""
+
+    def __init__(self, token: str, spectra=None):
+        self.token = token
+        self.spectra = spectra  # given on the command line only: the page cannot name folders
+        self.lock = threading.Lock()
+        self.status, self.message, self.name = "idle", "", ""
+        self.started = self.elapsed = 0.0
+        self.doc = self.result = None
+        self.uploads = None  # spectra sent by the page
+
+    def upload(self, group: str, name: str, content: bytes, first: bool) -> None:
+        from .uploads import Uploads
+
+        with self.lock:
+            if first or self.uploads is None:
+                self.uploads = Uploads()
+            self.uploads.add(group, name, content)
+
+    def extract(self, shared: bool) -> dict:
+        with self.lock:
+            if self.status == "running":
+                raise RuntimeError("wait until the fit has finished")
+            if self.uploads is None:
+                raise ValueError("no files were chosen")
+            text, report, self.spectra = self.uploads.extract(shared)
+        return {"input": text, **report}
+
+    def start(self, name: str, raw: bytes, options: dict, model: str = "", skip=(), changes=None) -> None:
+        with self.lock:
+            if self.status == "running":
+                raise RuntimeError("a fit is already running")
+            doc = parse_input(raw)
+            if model:
+                doc = api.convert(doc, model.upper())
+            doc = api.exclude(api.share(doc, changes or {}), skip)
+            if not any(doc.sets.values()):
+                raise ValueError("no data left to fit")
+            if not api.describe(doc)["supported"]:
+                raise ValueError(f"FUNCTION {doc.function or '(none)'} is not supported")
+            self.status, self.message, self.name = "running", "", name
+            self.started, self.doc, self.result = time.monotonic(), None, None
+        threading.Thread(target=self._run, args=(doc, options), daemon=True).start()
+
+    def _run(self, doc, options) -> None:
+        try:
+            result = api.run_fit(doc, **options)
+        except Exception as exc:  # noqa: BLE001 - shown on the page
+            traceback.print_exc()
+            with self.lock:
+                self.status, self.message = "error", f"{type(exc).__name__}: {exc}"
+            return
+        with self.lock:
+            self.doc, self.result = doc, result
+            self.status, self.elapsed = "done", time.monotonic() - self.started
+
+    def report(self) -> dict:
+        with self.lock:
+            elapsed = time.monotonic() - self.started if self.status == "running" else self.elapsed
+            return {"status": self.status, "message": self.message, "name": self.name, "seconds": elapsed,
+                    "spectra": self.spectra is not None}
+
+
+def _mhz(query: dict) -> float | None:
+    """The optional spectrometer frequency of field ratio 1, for MHz labels."""
+    value = float(query["mhz"]) if query.get("mhz") else None
+    if value is not None and not 1 <= value <= 2000:
+        raise ValueError("the field must be between 1 and 2000 MHz")
+    return value
+
+
+def _download(state: State, kind: str, ylim: tuple[float, float] | None = None,
+              base_mhz: float | None = None) -> tuple[bytes, str]:
+    stem = Path(state.name).stem or "fit"
+    if kind == "json":
+        return state.result.model_dump_json(indent=2).encode(), f"{stem}.json"
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / (f"{stem}_figures.pdf" if kind == "figures" else f"{stem}.{kind}")
+        if kind == "csv":
+            from ..report.table import save_csv
+
+            save_csv(state.result, path)
+        elif kind == "pdf":
+            from ..report.plots import save_plots
+
+            save_plots(state.doc, state.result, path, base_mhz=base_mhz)
+        elif kind == "figures":
+            from ..report.plots import save_plots
+
+            save_plots(state.doc, state.result, path, style="publication", ylim=ylim, base_mhz=base_mhz)
+        else:
+            raise ValueError(f"unknown download {kind!r}")
+        return path.read_bytes(), path.name
+
+
+def _peak(state: State, query: dict):
+    name, nu, y = query.get("set", ""), float(query.get("inv_tcp", "nan")), float(query.get("y", "nan"))
+    points = state.doc.sets.get(name, [])
+    this = next((p for p in points if abs(p.inv_tcp - nu) < 1e-6 and abs(p.y - y) < 1e-9), None)
+    if this is None or state.spectra is None:
+        return None
+    series = [(p.inv_tcp, p.y) for p in points if p.field_ratio == this.field_ratio]
+    return state.spectra.peak(name, this.inv_tcp, this.y, series)
+
+
+class Handler(BaseHTTPRequestHandler):
+    state: State  # set by make_server
+
+    def log_message(self, *args):  # keep the terminal quiet
+        pass
+
+    def _send(self, body: bytes, kind: str = "application/json", status: int = 200, name: str | None = None):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if name:
+            safe = "".join(c if c.isascii() and (c.isalnum() or c in "._-") else "_" for c in name)
+            self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, value, status: int = 200):
+        self._send(json.dumps(value).encode(), status=status)
+
+    def _allowed(self, need_token: bool = True) -> bool:
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            return False
+        return not need_token or secrets.compare_digest(self.headers.get("X-Token", ""), self.state.token)
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path == "/":
+            if not self._allowed(need_token=False):
+                return self._json({"error": "forbidden"}, 403)
+            page = resources.files(__package__).joinpath("ui.html").read_bytes()
+            return self._send(page, "text/html; charset=utf-8")
+        if not self._allowed():
+            return self._json({"error": "forbidden"}, 403)
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        state = self.state
+        try:
+            if url.path == "/api/status":
+                return self._json(state.report())
+            if state.result is None:
+                return self._json({"error": "no result yet"}, 404)
+            if url.path == "/api/peak":
+                found = _peak(state, query)
+                return self._json(found) if found else self._json({"error": "no spectrum for this point"}, 404)
+            if url.path == "/api/result":
+                return self._json(api.summary(state.doc, state.result))
+            if url.path == "/api/set":
+                return self._json(api.set_detail(state.doc, state.result, query.get("name", ""),
+                                                 base_mhz=_mhz(query)))
+            if url.path == "/api/download":
+                low, high = query.get("ymin", ""), query.get("ymax", "")
+                if bool(low) != bool(high):
+                    raise ValueError("give both y limits or neither")
+                body, name = _download(state, query.get("kind", ""), (float(low), float(high)) if low else None,
+                                       _mhz(query))
+                return self._send(body, "application/octet-stream", name=name)
+        except ImportError:
+            return self._json({"error": "PDF plots need matplotlib"}, 400)
+        except (KeyError, ValueError) as exc:
+            return self._json({"error": str(exc)}, 400)
+        return self._json({"error": "not found"}, 404)
+
+    def _extract(self, query: dict):
+        try:
+            return self._json(self.state.extract(query.get("shared") == "1"))
+        except RuntimeError as exc:
+            return self._json({"error": str(exc)}, 409)
+        except Exception as exc:  # noqa: BLE001 - files that cannot be read as described
+            return self._json({"error": str(exc)}, 400)
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        if not self._allowed():
+            return self._json({"error": "forbidden"}, 403)
+        if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract"}:
+            return self._json({"error": "not found"}, 404)
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        try:
+            if url.path == "/api/extract":
+                return self._extract(query)
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= MAX_UPLOAD:
+                raise ValueError("the file is empty or too large")
+            if url.path == "/api/upload":
+                self.state.upload(query.get("group", ""), query.get("name", ""), self.rfile.read(size),
+                                  query.get("first") == "1")
+                return self._json({"ok": True})
+            if url.path == "/api/inspect":
+                doc = parse_input(self.rfile.read(size))
+                info = api.describe(doc)
+                if info["supported"]:  # who shares what, as the chosen model sees it
+                    info["sharing"] = api.sharing(api.convert(doc, query.get("model", "").upper() or doc.function))
+                return self._json(info)
+            skip, changes = parse_qs(url.query).get("skip", []), json.loads(query.get("changes", "{}"))
+            if url.path == "/api/input":  # the input file with these choices written into it
+                doc = parse_input(self.rfile.read(size))
+                changed = api.exclude(api.share(doc, changes), skip)
+                return self._send(rewrite(doc, changed), "application/octet-stream", name="input.in")
+            options = {key: int(query.get(key, default)) for key, default in
+                       (("starts", 30), ("seed", 0), ("jobs", 1), ("mc", 0))}
+            if not (1 <= options["starts"] <= 10_000 and 1 <= options["jobs"] <= 64 and 0 <= options["mc"] <= 10_000):
+                raise ValueError("starts, jobs or Monte Carlo repeats out of range")
+            self.state.start(query.get("name", "input.in"), self.rfile.read(size), options, query.get("model", ""),
+                             skip, changes)
+        except RuntimeError as exc:
+            return self._json({"error": str(exc)}, 409)
+        except Exception as exc:  # noqa: BLE001 - a file the parser cannot read
+            return self._json({"error": f"cannot read the input: {exc}"}, 400)
+        return self._json({"started": True})
+
+
+def make_server(port: int = 8765, token: str | None = None, spectra=()) -> ThreadingHTTPServer:
+    if spectra:
+        from ..spectra import Spectra
+
+        spectra = Spectra(spectra)
+    state = State(token or secrets.token_urlsafe(24), spectra or None)
+    handler = type("BoundHandler", (Handler,), {"state": state})
+    try:
+        return ThreadingHTTPServer(("127.0.0.1", port), handler)
+    except OSError:  # the port is taken
+        return ThreadingHTTPServer(("127.0.0.1", 0), handler)
+
+
+def serve(port: int = 8765, open_browser: bool = True, spectra=()) -> None:
+    server = make_server(port, spectra=spectra)
+    url = f"http://127.0.0.1:{server.server_address[1]}/#{server.RequestHandlerClass.state.token}"
+    print(f"pikapika is at {url}\nCtrl+C to stop.", flush=True)
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

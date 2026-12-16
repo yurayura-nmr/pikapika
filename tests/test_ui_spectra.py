@@ -1,0 +1,123 @@
+import json
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import numpy as np
+import pytest
+from test_extract import _project
+
+from pikapika import api
+from pikapika.io.inputfile import parse_input, rewrite
+from pikapika.server.ui import make_server
+from pikapika.server.uploads import Uploads
+
+
+@pytest.fixture
+def server():
+    server = make_server(0, token="t")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def _call(url, data=None, method=None):
+    request = urllib.request.Request(url, data, {"X-Token": "t"}, method=method or ("POST" if data is not None else "GET"))
+    try:
+        with urllib.request.urlopen(request) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return json.loads(error.read())
+
+
+def test_page_route_from_spectra_to_peak(server, tmp_path):
+    _project(tmp_path, [(1000, 0, 0), (400, 0.03, 100), (410, 0.03, 100), (700, 0.03, 200)])
+    for i, path in enumerate(sorted(tmp_path.iterdir())):
+        query = urllib.parse.urlencode({"group": "0", "name": path.name, "first": int(i == 0)})
+        assert _call(f"{server}/api/upload?{query}", path.read_bytes()) == {"ok": True}
+    made = _call(server + "/api/extract", method="POST")
+    assert made["residues"] == 1 and "SET 7-HN" in made["input"]
+    assert _call(server + "/api/fit?starts=3", made["input"].encode()) == {"started": True}
+    for _ in range(200):
+        if _call(server + "/api/status")["status"] != "running":
+            break
+        threading.Event().wait(0.05)
+    y = -np.log(0.7) / 0.03
+    found = _call(f"{server}/api/peak?set=7-HN&inv_tcp=200&y={y:.5f}")
+    assert found["plane"]["file"] == "p3.nv"
+
+
+def test_uploads_cannot_name_other_folders(tmp_path):
+    uploads = Uploads()
+    for name in ("..", "a:b", ""):
+        with pytest.raises(ValueError, match="cannot take"):
+            uploads.add("0", name, b"x")
+    with pytest.raises(ValueError, match="cannot take"):
+        uploads.add("elsewhere", "list.in", b"x")
+    listing = _project(tmp_path, [(1000, 0, 0), (400, 0.03, 100), (410, 0.03, 100)])
+    # a list file that points outside is read as naming its own folder
+    outside = listing.read_text().replace("SPECTRUM p0.nv", f"SPECTRUM {tmp_path / 'p0.nv'}")
+    uploads.add("0", "list.in", outside.encode())
+    for name in ("peaks.xpk", "p1.nv", "p2.nv"):
+        uploads.add("0", name, (tmp_path / name).read_bytes())
+    with pytest.raises(ValueError, match=r"p0\.nv, which was not among"):
+        uploads.extract()
+
+
+_TWO_SHARED = b"""# comment stays
+FUNCTION CPMG_RICHARDS
+GPAR KEX_0 100 5000
+GPAR PAPB 0.005 0.2
+""" + b"".join(b"""SET %d
+PAR KEX_0 KEX_0
+PAR PAPB PAPB
+PAR DW 10 5000
+PAR R20_0_0 1 40
+ DATA 100 298 1.0 00 20.0 0.5
+""" % i for i in (1, 2, 3, 4))
+
+
+def _labels(doc):
+    return {n: {k: doc.params[i].label for k, i in ids.items()} for n, ids in doc.set_params.items()}
+
+
+def test_sharing_is_written_back_as_fitted():
+    doc = parse_input(_TWO_SHARED)
+    assert api.sharing(doc)["sets"]["1"] == {"KEX_0": "global", "PAPB": "global", "DW": "local", "R20_0_0": "local"}
+    changes = {"KEX_0": {"A": ["1", "2"], "local": ["4"]}, "PAPB": {"global": ["1"], "B": ["3"]},
+               "R20_0_0": {"C": ["1", "2"]}, "NOT_THERE": {"A": ["1"]}}
+    new = api.share(doc, changes)
+    label = _labels(new)
+    assert label["1"]["KEX_0"] == label["2"]["KEX_0"] == "KEX_0_A" and label["3"]["KEX_0"] == "KEX_0"
+    assert label["4"]["KEX_0"] == "4:KEX_0" and label["1"]["PAPB"] == "PAPB" and label["3"]["PAPB"] == "PAPB_B"
+    assert label["1"]["R20_0_0"] == label["2"]["R20_0_0"] == "R20_0_0_C"
+    written = rewrite(doc, api.exclude(new, ["2"]))
+    again = parse_input(written)
+    assert written.startswith(b"# comment stays") and list(again.sets) == ["1", "3", "4"]
+    for name, ids in again.set_params.items():
+        assert {k: again.params[i] for k, i in ids.items()} == {k: new.params[i] for k, i in
+                                                                 new.set_params[name].items()}
+    assert api.sharing(again)["sets"]["1"]["KEX_0"] == "A"
+    assert api.share(doc, {"KEX_0": {"global": ["1"]}}) is doc and rewrite(doc, doc) == _TWO_SHARED
+    # joining a value the input already shares
+    back = api.share(new, {"KEX_0": {"global": ["4"]}})
+    assert back.set_params["4"]["KEX_0"] == back.set_params["3"]["KEX_0"]
+    with pytest.raises(ValueError, match="not a group name"):
+        api.share(doc, {"KEX_0": {"a b": ["1"]}})
+
+
+def test_fit_with_changed_sharing_over_http(server):
+    changes = urllib.parse.quote(json.dumps({"KEX_0": {"A": ["1", "2"]}}))
+    assert _call(server + "/api/inspect", _TWO_SHARED)["sharing"]["columns"] == ["KEX_0", "PAPB", "DW", "R20_0_0"]
+    assert _call(f"{server}/api/fit?starts=3&changes={changes}", _TWO_SHARED) == {"started": True}
+    for _ in range(200):
+        if _call(server + "/api/status")["status"] != "running":
+            break
+        threading.Event().wait(0.05)
+    result = _call(server + "/api/result")
+    sets = {s["name"]: s["params"] for s in result["sets"]}
+    # one point per set: many values fit exactly, so check what is tied together, not that the groups differ
+    assert sets["1"]["KEX_0"] == sets["2"]["KEX_0"] and sets["3"]["KEX_0"] == sets["4"]["KEX_0"]
+    assert result["dof"] == 4 - 11  # 11 free: two KEX_0 (A and global), one PAPB, four DW, four R20
