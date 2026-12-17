@@ -1,4 +1,4 @@
-# CPMG model definitions
+# Model definitions
 
 These are the equations the program computes.
 
@@ -63,7 +63,8 @@ $$D_\pm = \tfrac12\left(\pm1 + \frac{k_{ex}^2+\Delta\omega^2}{N}\right),\qquad
 where $\tau = \tau_{cp} = 1/(2\,\nu_{\mathrm{CPMG}})$. With $p_A-p_B=\sqrt{1-4\,p_Ap_B}$ this is parameterized by
 $(\Delta\omega, k_{ex}, p_Ap_B, R_{20})$.
 
-Numerics: when $\cosh\eta_+$ would overflow, use the asymptotic form
+Numerics: of $N+\psi$ and $N-\psi$, the smaller is computed as $\zeta^2$ divided by the larger, because
+subtracting two nearly equal numbers loses precision. When $\cosh\eta_+$ would overflow, use the asymptotic form
 $\cosh^{-1}(x)\approx \eta_+ + \ln D_+$ (the $D_-\cos\eta_-$ term is negligible).
 Reference: Carver & Richards, J. Magn. Reson. 6, 89 (1972); see also Millet et al.,
 JACS 122, 2867 (2000).
@@ -104,7 +105,7 @@ per field, named by the first index digit.
 | FUNCTION | DATA columns |
 |---|---|
 | `R1RHO_PALMER05_ON`, `R1RHO_MATRIX_ON` | `w1 offset temperature field tau index y err` (`offset` not used) |
-| `R1RHO_PALMER05_OFF`, `R1RHO_MATRIX_OFF` | `w1 offset temperature field tau index y err` |
+| `R1RHO_PALMER05_OFF`, `R1RHO_MATRIX_OFF` | the same, with `offset` used |
 
 `field` is the ratio to the base field. `R20` and `R1` may carry a second index digit (`R20_0_0`); one value per data
 set. `PALMER05` is the expression of Miloushev and Palmer (J. Magn. Reson. 177, 221, 2005); `MATRIX` propagates the 6x6

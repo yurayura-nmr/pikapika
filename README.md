@@ -37,9 +37,8 @@ The web page does both too, and lets you choose which residues share a parameter
 
 ## Starting from spectra (CPMG)
 
-Export the peaks picked in the reference spectrum as an NMRView list (`.xpk`; CcpNmr can also write this format), and describe the planes
-(NMRView `.nv`)
-in a small file, `list.in`, in the same folder:
+Export the peaks picked in the reference spectrum as an NMRView list (`.xpk`; CcpNmr can also write this format), and
+describe the planes (NMRView `.nv`) in a small file, `list.in`, in the same folder:
 
 ```
 FIELD      70.957            # 15N frequency, MHz
