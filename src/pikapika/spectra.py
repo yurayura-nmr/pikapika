@@ -72,6 +72,20 @@ def _residue(name: str) -> str:
     return re.sub(r"[-_ ]", ".", name).upper()
 
 
+def _label(set_name: str, peaks) -> str:
+    """The peak of a data set: the same name ("4-HN" and "4.HN"), else the one residue number it begins with.
+
+    So a peak list that labels its peaks only by residue number ("4") serves the sets "4-HN" as well.
+    """
+    name = _residue(set_name)
+    if name in peaks:
+        return name
+    number = re.match(r"\d+", name)
+    same = [k for k in peaks if number and (m := re.match(r"\d+", k)) and m.group() == number.group()
+            and (name == number.group() or k == number.group())]
+    return same[0] if len(same) == 1 else name
+
+
 class Spectra:
     """The planes of one or more folders (for example one per static field)."""
 
@@ -94,10 +108,10 @@ class Spectra:
         whole agrees with it, so that one field's planes are never shown for another; then small differences (a peak
         picked again after the input was written) do not lose a point.
         """
-        label = _residue(set_name)
         curve = list(series) or [(inv_tcp, value)]
         best, best_fit = None, 0.05 + 2e-3 * abs(value)  # largest median difference still taken as the same data
         for planes, box in self.groups:
+            label = _label(set_name, planes[0].peaks if planes else {})
             refs = [p for p in planes if p.delay == 0 and label in p.peaks]
             if not refs:
                 continue
@@ -115,17 +129,22 @@ class Spectra:
                 best, best_fit = (values[k][0], refs[0], box), fit
         return best
 
-    def find_mixing(self, set_name: str, mixing: float):
+    def find_mixing(self, set_name: str, mixing: float, value: float | None = None):
         """(plane, reference plane, box half width) of this residue's spectrum at this mixing time (s), or None.
 
-        The reference is the plane listed with mixing time 0; without one, the plane of the shortest mixing time.
+        The reference is the plane listed with mixing time 0; without one, the plane of the shortest mixing time. If
+        several planes have this mixing time, the one whose I / I0 (I0: mean of the references) is closest to `value`.
         """
-        label = _residue(set_name)
         for planes, box in self.groups:
+            label = _label(set_name, planes[0].peaks if planes else {})
             marked = [p for p in planes if p.inv_tcp == 0 and label in p.peaks]
             here = [p for p in marked if abs(p.delay - mixing) <= 1e-4 + 1e-3 * abs(mixing)]
-            if here and (others := [p for p in marked if p is not here[0]]):
-                reference = next((p for p in others if p.delay == 0), min(others, key=lambda p: p.delay))
+            if here and (others := [p for p in marked if p not in here[:1]]):
+                references = [p for p in others if p.delay == 0]
+                if len(here) > 1 and value is not None and references:  # recorded more than once: the closest one
+                    i0 = np.mean([p.peaks[label][2] for p in references])
+                    here.sort(key=lambda p: abs(p.peaks[label][2] / i0 - value))
+                reference = references[0] if references else min(others, key=lambda p: p.delay)
                 return here[0], reference, box
         return None
 
@@ -133,13 +152,13 @@ class Spectra:
              mixing: bool = False) -> dict | None:
         """The region around the peak in the point's plane and in the reference plane, for drawing.
 
-        With `mixing` (CLEANEX-PM) `inv_tcp` is the mixing time and `value` is not used.
+        With `mixing` (CLEANEX-PM) `inv_tcp` is the mixing time and `value` the point's I / I0.
         """
-        found = self.find_mixing(set_name, inv_tcp) if mixing else self.find(set_name, inv_tcp, value, series)
+        found = self.find_mixing(set_name, inv_tcp, value) if mixing else self.find(set_name, inv_tcp, value, series)
         if found is None:
             return None
         plane, reference, box = found
-        label = _residue(set_name)
+        label = _label(set_name, plane.peaks)
         intensity = plane.peaks[label][2]
         views = []
         for p in (plane, reference):

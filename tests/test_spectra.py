@@ -92,3 +92,25 @@ def test_cleanex_planes_are_matched_by_residue_and_mixing_time(tmp_path):
     assert found["delay"] == 0.1002 and found["intensity"] == 350.0
     assert spectra.peak("4-HN", 0.05, 0.0, mixing=True) is None
     assert spectra.peak("9-HN", 0.1002, 0.0, mixing=True) is None
+
+
+def test_cleanex_bare_residue_labels_and_repeated_planes(tmp_path):
+    """Peak labelled "4" only, set called 4-HN; mixing time 0.05 recorded twice, two references."""
+    rows = []
+    for number, (tm, height) in enumerate(((0, 1000.0), (0.05, 300.0), (0.05, 340.0), (0, 1020.0))):
+        data = np.zeros((16, 32))
+        data[8, 10] = height
+        _nv(tmp_path / f"c{number}.nv", data)
+        rows.append(f"MIXING c{number}.nv {tm}")
+    _, x, y = read_nv(tmp_path / "c0.nv")
+    (tmp_path / "peaks.xpk").write_text(
+        "label dataset sw sf\nHN 15N\nplane.nv\n3500.000 2400.000\n700.0000 70.0000\n"
+        " HN.L  HN.P  HN.W  15N.L  15N.P  15N.W\n"
+        f"0  {{4}}  {float(x.ppm(10)):.4f}  0.05  {{4}}  {float(y.ppm(8)):.4f}  0.05\n")
+    (tmp_path / "list.in").write_text("\n".join(["BOXSIZE 0", "PEAKLIST peaks.xpk", *rows]))
+    spectra = Spectra([tmp_path])
+    ratio = 340.0 / 1010.0  # I / I0 with I0 the mean of the two references
+    assert spectra.peak("4-HN", 0.05, ratio, mixing=True)["plane"]["file"] == "c2.nv"
+    assert spectra.peak("4-HN", 0.05, 300.0 / 1010.0, mixing=True)["plane"]["file"] == "c1.nv"
+    assert spectra.peak("4-HN", 0.05, 0.3, mixing=True)["reference"]["file"] == "c0.nv"
+    assert spectra.peak("14-HN", 0.05, ratio, mixing=True) is None
