@@ -53,18 +53,23 @@ class Uploads:
         spectra.groups = [(series.planes, series.box)]
         return spectra
 
-    def extract(self, shared: bool = False) -> tuple[str, dict, Spectra]:
-        """The input file, the report and the planes for drawing."""
+    def extract(self, shared: bool = False, repicked: dict | None = None) -> tuple[str, dict, Spectra]:
+        """The input file, the report and the planes for drawing. `repicked`: see extract.load."""
         root = Path(self.folder.name)
         noise = sorted((root / "noise").iterdir()) if (root / "noise").is_dir() else []
         fields = [root / g for g in GROUPS[:2] if (root / g).is_dir()]
         if not fields:
             raise ValueError("no files were chosen")
         try:
-            series = [load(self._listing(f), noise[0] if noise else None, confine=True) for f in fields]
+            series = [load(self._listing(f), noise[0] if noise else None, confine=True, repicked=repicked) for f in fields]
         except FileNotFoundError as exc:
             raise ValueError(f"the list file names {Path(exc.filename).name}, which was not among the chosen files") from None
         text, report = write_input(series, shared=shared)
+        if repicked:  # kept in the file, so that the result can be reproduced
+            notes = "".join(f"# re-picked: {label} in {name} at {a:.4f} {b:.3f} ppm\n"
+                            for (name, label), (a, b) in repicked.items())
+            first, _, rest = text.partition("\n")
+            text = first + "\n" + notes + rest
         spectra = Spectra([])
         spectra.groups = [(s.planes, s.box) for s in series]
         return text, report, spectra

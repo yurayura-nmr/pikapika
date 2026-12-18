@@ -42,6 +42,7 @@ class State:
         self.started = self.elapsed = 0.0
         self.doc = self.result = None
         self.uploads = None  # spectra sent by the page
+        self.made, self.shared, self.repicked = False, False, {}  # input made from the uploads; re-picked peaks
 
     def upload(self, group: str, name: str, content: bytes, first: bool) -> None:
         from .uploads import Uploads
@@ -58,7 +59,33 @@ class State:
             if self.uploads is None:
                 raise ValueError("no files were chosen")
             text, report, self.spectra = self.uploads.extract(shared)
+            self.made, self.shared, self.repicked = True, shared, {}
         return {"input": text, **report}
+
+    def repick(self, set_name: str, inv_tcp: float, y: float, mixing: bool, x_ppm: float, y_ppm: float,
+               apply: bool) -> dict:
+        """Measure a point's peak at another position; with `apply`, make that the position for its plane."""
+        with self.lock:
+            if self.status == "running":
+                raise RuntimeError("wait until the fit has finished")
+            if self.spectra is None:
+                raise ValueError("no spectra are loaded")
+            points = self.doc.sets.get(set_name, []) if self.doc else []
+            this = next((p for p in points if abs(p.inv_tcp - inv_tcp) < 1e-6 and abs(p.y - y) < 1e-9), None)
+            if this is None:
+                raise ValueError("no such data point")
+            series = () if mixing else [(p.inv_tcp, p.y) for p in points if p.field_ratio == this.field_ratio]
+            found = self.spectra.remeasure(set_name, inv_tcp, y, x_ppm, y_ppm, series, mixing)
+            found["can_apply"] = self.made
+            if not apply:
+                return found
+            if not self.made:
+                raise ValueError("a point can only be replaced when the input was made from the planes in this page")
+            if found["value_new"] is None:
+                raise ValueError("the intensity there is zero or negative")
+            self.repicked[found["file"], found["label"]] = (x_ppm, y_ppm)
+            text, report, self.spectra = self.uploads.extract(self.shared, self.repicked)
+        return {**found, "input": text, **report}
 
     def attach(self, set_names) -> dict:
         """Use the uploaded planes for the hover display of the input that is being fitted."""
@@ -67,6 +94,7 @@ class State:
                 raise ValueError("no files were chosen")
             spectra = self.uploads.attach()
             self.spectra = spectra
+            self.made = False  # the input is the user's own, not made from these planes
         found, missing = spectra.matches(list(set_names))
         planes, _ = spectra.groups[0]
         return {"planes": len(planes), "peaks": len(planes[0].peaks) if planes else 0, "found": found,
@@ -224,6 +252,17 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001 - files that cannot be read as described
             return self._json({"error": str(exc)}, 400)
 
+    def _repick(self, query: dict):
+        try:
+            return self._json(self.state.repick(
+                query.get("set", ""), float(query.get("inv_tcp", "nan")), float(query.get("y", "nan")),
+                query.get("mixing") == "1", float(query.get("x_ppm", "nan")), float(query.get("y_ppm", "nan")),
+                query.get("apply") == "1"))
+        except RuntimeError as exc:
+            return self._json({"error": str(exc)}, 409)
+        except Exception as exc:  # noqa: BLE001 - shown on the page
+            return self._json({"error": str(exc)}, 400)
+
     def _attach(self, query: dict, names):
         try:
             return self._json(self.state.attach(names))
@@ -234,12 +273,14 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if not self._allowed():
             return self._json({"error": STALE}, 403)
-        if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract", "/api/attach"}:
+        if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract", "/api/attach", "/api/repick"}:
             return self._json({"error": "not found"}, 404)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         try:
             if url.path == "/api/extract":
                 return self._extract(query)
+            if url.path == "/api/repick":
+                return self._repick(query)
             if url.path == "/api/attach":
                 return self._attach(query, parse_qs(url.query).get("set", []))
             size = int(self.headers.get("Content-Length", 0))

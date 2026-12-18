@@ -129,6 +129,36 @@ class Spectra:
                 best, best_fit = (values[k][0], refs[0], box), fit
         return best
 
+    def remeasure(self, set_name: str, inv_tcp: float, value: float, x_ppm: float, y_ppm: float, series=(),
+                  mixing: bool = False) -> dict:
+        """Measure the point's peak at another position of its plane: the old and the new intensity and data value.
+
+        The data value is I / I0 for CLEANEX-PM and R2eff = -ln(I / I0) / T otherwise, I0 being the mean of the reference
+        planes. Nothing is changed.
+        """
+        from .extract import _box_sum
+
+        found = self.find_mixing(set_name, inv_tcp, value) if mixing else self.find(set_name, inv_tcp, value, series)
+        if found is None:
+            raise ValueError("no spectrum for this point")
+        plane, _, box = found
+        planes = next(group for group, _ in self.groups if plane in group)
+        label = _label(set_name, plane.peaks)
+        data, x, y, _ = _load(str(plane.file))
+        new = _box_sum(data, x, y, x_ppm, y_ppm, box)
+        if new is None:
+            raise ValueError("that position is outside the spectrum")
+        i0 = float(np.mean([p.peaks[label][2] for p in planes if p.delay == 0 and label in p.peaks]))
+        old = plane.peaks[label][2]
+
+        def as_value(intensity: float) -> float | None:
+            if i0 <= 0 or intensity <= 0:
+                return None
+            return intensity / i0 if mixing else float(-np.log(intensity / i0) / plane.delay)
+
+        return {"file": plane.file.name, "label": label, "x_ppm": x_ppm, "y_ppm": y_ppm, "intensity_old": old,
+                "intensity_new": new, "value_old": as_value(old), "value_new": as_value(new)}
+
     def matches(self, set_names) -> tuple[list[str], list[str]]:
         """Which data sets have a peak in the peak list, and which do not."""
         known = [planes[0].peaks for planes, _ in self.groups if planes]

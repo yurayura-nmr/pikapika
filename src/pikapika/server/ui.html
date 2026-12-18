@@ -70,7 +70,7 @@ svg text { fill:var(--muted); font-size:11px; }
 #peak { position:fixed; left:16px; bottom:16px; background:var(--bg); border:1px solid var(--grid); border-radius:8px;
   padding:8px 10px; box-shadow:0 4px 18px rgba(0,0,0,.25); font-size:12px; max-width:calc(100vw - 32px); }
 #peak .views { display:flex; gap:10px; } #peak svg { width:240px; margin:2px 0 0; } #peak svg text { font-size:10px; }
-#peak button { float:right; padding:0 8px; }
+#peak button { float:right; padding:0 8px; } #peak .repick { margin-top:4px; max-width:500px; } #peak .repick button { float:none; margin-left:6px; }
 h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px solid var(--grid); }
 .choice { border:1px solid var(--grid); border-radius:8px; padding:8px 12px; margin:0 0 8px; }
 .choice > b { font-weight:600; } .choice > .row { margin:6px 0 2px; }
@@ -937,7 +937,10 @@ function table() {
       // mark shared values: g for global, else the group
       const how = lastFit?.layout && title in s.params
         && (lastFit.changes[s.name]?.[title] ?? lastFit.layout.sets[s.name]?.[title]);
-      if (how && how !== "local") el("sup", how === "global" ? "g" : how, cell);
+      const rest = lastFit?.layout && title in s.params && !isFixed(how)
+        && (lastFit.changes[s.name]?.[title + "#range"] ?? lastFit.layout.ranges?.[s.name]?.[title])?.endsWith(",rest");
+      if (how && how !== "local") el("sup", how === "global" ? "g" : isFixed(how) ? "fix" : how, cell);
+      else if (rest) el("sup", "rest", cell);
     }
     row.onclick = e => e.ctrlKey || e.metaKey ? pick(s.name) : select(s.name);
     row.onkeydown = e => { if (e.key === "Enter") select(s.name); };
@@ -1110,15 +1113,51 @@ function showPeak(source) {
     const top = Math.max(...found.reference.values.flat());
     const levels = [];
     for (let v = 6 * found.reference.noise; v < top; v *= 1.45) levels.push(v);
+    const result = el("div", null, panel);  // what a click in the left plot measured
+    result.className = "repick";
     for (const [title, view] of [["this point", found.plane], [source.mixing ? "reference" : "reference (T = 0)", found.reference]]) {
       const box = el("div", null, views);
       el("div", `${title}: ${view.file}, S/N ${fmt(view.snr)}`, box);
-      contours(view, levels, box);
+      const pick = title === "this point" && !source.lock ? (x, y) => repick(source, x, y, result) : null;
+      contours(view, levels, box, pick);
     }
+    if (!source.lock) result.textContent = "Click in the left plot to measure this point at another position.";
   }, 120);
 }
 
-function contours(view, levels, parent) {
+// measure a point's peak at the position clicked in its plane; "use this value" replaces it (input made from planes)
+async function repick(source, x, y, out) {
+  const query = new URLSearchParams({ set: source.set, inv_tcp: source.inv_tcp, y: source.y, x_ppm: x, y_ppm: y, apply: "0" });
+  if (source.mixing) query.set("mixing", "1");
+  out.textContent = "measuring ...";
+  try {
+    const r = await (await api("/api/repick?" + query, { method: "POST" })).json();
+    const what = source.mixing ? "I / I0" : "R2,eff";
+    out.textContent = `at ${x.toFixed(3)} ppm, ${y.toFixed(2)} ppm: intensity ${fmt(r.intensity_new)} (was ${fmt(r.intensity_old)}), `
+      + `${what} ${r.value_new === null ? "not defined" : fmt(r.value_new)} (was ${fmt(r.value_old)}). `;
+    if (r.can_apply && r.value_new !== null) {
+      const use = el("button", "use this value", out);
+      use.type = "button";
+      use.title = "Replace this point: the input is made again with this position for this plane, and fitted again.";
+      use.onclick = async () => {
+        use.disabled = true;
+        try {
+          query.set("apply", "1");
+          const done = await (await api("/api/repick?" + query, { method: "POST" })).json();
+          peaks.clear(); shownPeak = ""; $("peak").hidden = true;
+          await take(new File([done.input], "from_spectra.in"));
+          await run();
+        } catch (error) { out.textContent = error.message; }
+      };
+    } else if (!r.can_apply) {
+      out.appendChild(document.createTextNode("Shown for comparison: the input was not made from these planes here."));
+    }
+  } catch (error) {
+    out.textContent = error.message;
+  }
+}
+
+function contours(view, levels, parent, pick = null) {
   const rows = view.values.length, cols = view.values[0].length, W = 240, H = 200;
   const left = 30, bottom = 16;
   const px = c => left + (c + 0.5) / cols * (W - left - 2), py = r => 2 + (r + 0.5) / rows * (H - bottom - 2);
@@ -1143,6 +1182,20 @@ function contours(view, levels, parent) {
       }
       if (d) svg("path", { d, fill: "none", stroke: sign > 0 ? "var(--s1)" : "var(--s2)", "stroke-width": 1 }, root);
     }
+  }
+  if (pick) {  // a click measures the point at another position
+    root.style.cursor = "crosshair";
+    root.addEventListener("click", event => {
+      const r = root.getBoundingClientRect();
+      const sx = (event.clientX - r.left) / r.width * W, sy = (event.clientY - r.top) / r.height * H;
+      const col = Math.min(cols - 1, Math.max(0, Math.floor((sx - left) / (W - left - 2) * cols)));
+      const row = Math.min(rows - 1, Math.max(0, Math.floor((sy - 2) / (H - bottom - 2) * rows)));
+      root.querySelectorAll(".mark").forEach(m => m.remove());
+      svg("path", { d: `M${px(col) - 4},${py(row)}H${px(col) + 4}M${px(col)},${py(row) - 4}V${py(row) + 4}`, stroke: "var(--s2)",
+        "stroke-width": 1.5, class: "mark" }, root);
+      pick(view.x_ppm[0] + col * (view.x_ppm[1] - view.x_ppm[0]) / Math.max(cols - 1, 1),
+        view.y_ppm[0] + row * (view.y_ppm[1] - view.y_ppm[0]) / Math.max(rows - 1, 1));
+    });
   }
   // the box whose sum is the intensity
   const cell = [(W - left - 2) / cols, (H - bottom - 2) / rows];

@@ -296,7 +296,9 @@ def warnings(doc: InputFile, result: FitResult) -> list[str]:
                 at_limit.setdefault((key, hit), []).append(name)
     for (key, value), sets in at_limit.items():
         where = sets[0] if len(sets) == 1 else f"{len(sets)} sets"
-        out.append(f"{key} = {value:.4g} sits at its limit ({where}): the data may not determine it")
+        out.append(f"{key} = {value:.4g} sits at its limit ({where}): the data may not determine it. Consider fixing it "
+                   f"(for example at {value:.4g}) or restraining it: FIXED or REST in the input file, or the sharing "
+                   "table of the web page")
     for cluster in result.clusters:
         if cluster.n_starts > 1 and cluster.n_reached_best == 1:
             which = cluster.sets[0] if len(cluster.sets) == 1 else f"the group of {len(cluster.sets)} sets"

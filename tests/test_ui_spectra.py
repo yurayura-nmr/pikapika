@@ -182,3 +182,54 @@ def test_planes_described_in_the_page_are_attached_for_hover(server, tmp_path):
     assert report["planes"] == 2 and report["peaks"] == 1
     assert report["found"] == ["4-HN"] and report["missing"] == ["9-HN"]
     assert _call(server + "/api/attach?set=4-HN", method="POST")["found"] == ["4-HN"]
+
+
+def _fitted(server, tmp_path, note="") -> dict:
+    """CLEANEX planes with a second peak that is stronger in later planes; the page route up to a finished fit."""
+    from test_spectra import _nv
+
+    from pikapika.spectra import read_nv
+
+    rows = []
+    for number, (tm, first, second) in enumerate(((0, 1000, 800), (0.05, 300, 100), (0.05, 330, 100), (0.1, 450, 500))):
+        data = np.zeros((16, 64))
+        data[8, 10], data[8, 30] = first, second
+        _nv(tmp_path / f"c{number}.nv", data, block=(8, 4))
+        rows.append(f"MIXING c{number}.nv {tm}")
+    _, x, y = read_nv(tmp_path / "c0.nv")
+    (tmp_path / "peaks.xpk").write_text(
+        "label dataset sw sf\nHN 15N\nplane.nv\n3500.000 2400.000\n700.0000 70.0000\n"
+        " HN.L  HN.P  HN.W  15N.L  15N.P  15N.W\n"
+        f"0  {{4.HN}}  {float(x.ppm(10)):.4f}  0.05  {{4.N}}  {float(y.ppm(8)):.4f}  0.05\n")
+    (tmp_path / "list.in").write_text("\n".join(["BOXSIZE 0", "PEAKLIST peaks.xpk", *rows]))
+    for i, name in enumerate(["list.in", "peaks.xpk", *(f"c{n}.nv" for n in range(4))]):
+        query = urllib.parse.urlencode({"group": "0", "name": name, "first": int(i == 0)})
+        assert _call(f"{server}/api/upload?{query}", (tmp_path / name).read_bytes()) == {"ok": True}
+    made = _call(server + "/api/extract", method="POST")
+    assert _call(f"{server}/api/fit?starts=2", made["input"].encode()) == {"started": True}
+    for _ in range(200):
+        if _call(server + "/api/status")["status"] != "running":
+            break
+        threading.Event().wait(0.05)
+    return {"input": made["input"], "x_other": float(x.ppm(30)), "y_peak": float(y.ppm(8))}
+
+
+def test_a_point_can_be_measured_again_at_another_position(server, tmp_path):
+    from pikapika.io.inputfile import parse_input
+
+    run = _fitted(server, tmp_path)
+    point = parse_input(run["input"].encode()).sets["4-HN"][-1]  # mixing time 0.1: plane c3, I / I0 = 450 / 1000
+    assert point.y == pytest.approx(0.45)
+    query = urllib.parse.urlencode({"set": "4-HN", "inv_tcp": point.inv_tcp, "y": point.y, "mixing": 1,
+                                    "x_ppm": run["x_other"], "y_ppm": run["y_peak"], "apply": 0})
+    shown = _call(f"{server}/api/repick?{query}", method="POST")
+    assert shown["file"] == "c3.nv" and shown["intensity_old"] == 450 and shown["intensity_new"] == 500
+    assert shown["value_old"] == pytest.approx(0.45) and shown["value_new"] == pytest.approx(0.5) and shown["can_apply"]
+    done = _call(f"{server}/api/repick?{query.replace('apply=0', 'apply=1')}", method="POST")
+    assert "# re-picked: 4.HN in c3.nv" in done["input"]
+    points = parse_input(done["input"].encode()).sets["4-HN"]
+    assert [round(p.y, 4) for p in points if p.inv_tcp == 0.1] == [0.5]
+    assert [round(p.y, 4) for p in points if p.inv_tcp == 0.05] == [0.3, 0.33]  # the others are as before
+    nowhere = urllib.parse.urlencode({"set": "4-HN", "inv_tcp": 0.1, "y": 0.45, "mixing": 1, "x_ppm": 99.0,
+                                      "y_ppm": 99.0, "apply": 0})
+    assert "outside" in _call(f"{server}/api/repick?{nowhere}", method="POST")["error"]

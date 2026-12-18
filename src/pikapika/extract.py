@@ -91,10 +91,13 @@ def _maximum(data, x, y, a: float, b: float, reach: tuple[int, int]) -> tuple[fl
     return float(x.ppm(x0 + dx)), float(y.ppm(y0 + dy))
 
 
-def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False) -> Series:
+def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False,
+         repicked: dict | None = None) -> Series:
     """Read a listing file (see the module text) and integrate every peak in every plane.
 
     With `confine`, the files it names are looked for in its own folder only, whatever path is written.
+    `repicked` is {(plane file name, peak label in capitals): (ppm x, ppm y)}: those peaks are measured there, in that
+    plane only, instead of at the listed position.
     """
     listing = Path(listing)
     field, box, peak_file, spectra, tolerance = 0.0, 1, None, [], (0.0, 0.0)
@@ -137,7 +140,9 @@ def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False) 
         plane = Plane(file, delay, inv_tcp)
         reach = (int(tolerance[0] * x.size / x.sw), int(tolerance[1] * y.size / y.sw))  # Hz -> points
         for label, a, b in _positions(peaks, x):
-            if any(reach):
+            if (file.name, label.upper()) in (repicked or {}):
+                a, b = repicked[file.name, label.upper()]
+            elif any(reach):
                 a, b = _maximum(data, x, y, a, b, reach)
             value = _box_sum(data, x, y, a, b, box)
             if value is not None:

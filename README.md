@@ -99,6 +99,20 @@ Models (equations in `docs/models.md`):
 `--model` fits two-state CPMG data with another of the CPMG models, and `--exclude 7-HN,60-HN` leaves residues out.
 The web page does both too, and lets you choose which residues share a parameter.
 
+In the web page, "Sharing of parameters" sets each parameter of each residue from a menu:
+
+- **local**: the residue has its own value. **global** or **A, B, C ...**: residues share one value (all global ones
+  one together, each letter its own group).
+- **fixed**: the residue keeps the number you type in the box next to the menu, and the parameter is not fitted. For
+  example, fixing R<sub>1,B</sub> at 0 in CLEANEX-PM simplifies the equation and needs fewer data points.
+- **restrained**: the residue has its own value, and the fit must stay between the low and the high box. Without it, the
+  range in the input file only says where the random starts begin. The range of a global or group value is set in
+  "Limits of a shared parameter" under the menus.
+
+Click residue names to select several, then use the top row to set them all at once (with none selected, it sets all
+residues). The page writes these choices back as `PAR`, `FIXED`, `REST` and `GPAR` lines when you download the input
+file. When the fit reports a parameter "at its limit", fixing or restraining it is often the next step.
+
 ## Starting from spectra (CPMG)
 
 Export the peaks picked in the reference spectrum as an NMRView list (`.xpk`; CcpNmr can also write this format), and
@@ -136,6 +150,12 @@ For CLEANEX-PM there are two ways, and both stay available:
 - **From the planes themselves**: fill the same table without an input file and press "Measure peaks and make an
   input". The data are I / I0 with I0 the mean of the reference planes (mixing time 0), and the errors come from mixing
   times recorded twice (or from empty boxes, `--noise`). The input is fitted and the spectra are shown on hover.
+
+**Measuring one point again.** In the spectrum panel that opens when you point at a data point, click another position
+in the left plot (it is marked with a cross). pika² sums the same box there and shows the new intensity and data value
+next to the old ones. If the input was made from the planes in the page, "use this value" replaces that point (that
+residue in that plane only): the input is made again, with a comment line `# re-picked: ...` that records the position,
+and fitted again. For an input file made with another program the new value is only shown for comparison.
 
 On the command line, the planes are listed in `list.in` as `MIXING cleanex_1.nv 0.0251` lines (a plane with 0 is the
 reference); `pikapika extract list.in -o pika.in` makes the input and `pikapika ui --spectra folder` shows the spectra.
