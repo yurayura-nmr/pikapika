@@ -130,6 +130,9 @@ def _download(state: State, kind: str, ylim: tuple[float, float] | None = None,
 def _peak(state: State, query: dict):
     name, nu, y = query.get("set", ""), float(query.get("inv_tcp", "nan")), float(query.get("y", "nan"))
     points = state.doc.sets.get(name, [])
+    if state.doc.function == "CLEANEX":  # by residue and mixing time
+        this = next((p for p in points if abs(p.columns[0] - nu) < 1e-9 and abs(p.y - y) < 1e-9), None)
+        return None if this is None or state.spectra is None else state.spectra.peak(name, nu, y, mixing=True)
     this = next((p for p in points if abs(p.inv_tcp - nu) < 1e-6 and abs(p.y - y) < 1e-9), None)
     if this is None or state.spectra is None:
         return None

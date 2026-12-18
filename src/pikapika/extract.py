@@ -10,6 +10,11 @@ was recorded how is read from a text file with these lines ("#" starts a comment
     SPECTRUM r2_1.nv  0     0    # file, relaxation delay T (s; 0: reference), 1/tcp (1/s)
     SPECTRUM r2_2.nv  0.03  67
 
+For CLEANEX-PM the planes are listed by mixing time instead (s; 0: the reference), and only the hover display uses them:
+
+    MIXING   cleanex_0.nv   0
+    MIXING   cleanex_1.nv   0.0251
+
 R2eff = -ln(I / I0) / T, with I0 the mean of the reference planes. Its error is sigma / (I T), where sigma is either
 taken per residue from planes recorded twice, sigma^2 = mean of (difference)^2 / 2, or from boxes placed on empty
 parts of the spectrum (a second peak list): the standard deviation of their sums, plane by plane.
@@ -107,13 +112,19 @@ def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False) 
             tolerance = (float(words[1]), float(words[2]))
         elif key == "PEAKLIST":
             peak_file = beside(text.split(None, 1)[1])  # names may contain spaces
+        elif key == "MIXING":
+            if len(words) < 3:
+                raise ValueError(f"{listing.name}: a MIXING line needs a file and the mixing time")
+            name, mixing = text.split(None, 1)[1].rsplit(None, 1)
+            spectra.append((beside(name), float(mixing), 0.0))
         elif key == "SPECTRUM":
             if len(words) < 4:
                 raise ValueError(f"{listing.name}: a SPECTRUM line needs a file, T and 1/tcp")
             name, delay, inv_tcp = text.split(None, 1)[1].rsplit(None, 2)
             spectra.append((beside(name), float(delay), float(inv_tcp)))
-    if not (field and peak_file and spectra):
-        raise ValueError(f"{listing.name} needs FIELD, PEAKLIST and SPECTRUM lines")
+    mixing_only = all(inv == 0 for _, _, inv in spectra)  # CLEANEX-PM: no field is needed
+    if not (peak_file and spectra and (field or mixing_only)):
+        raise ValueError(f"{listing.name} needs FIELD, PEAKLIST and SPECTRUM lines (MIXING lines for CLEANEX-PM)")
     peaks = read_xpk(peak_file)
     empty = read_xpk(noise_peaks) if noise_peaks else []
     planes, noise = [], []

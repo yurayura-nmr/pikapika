@@ -643,7 +643,8 @@ function axisName(node, text) {
 }
 
 function draw(series, xLabel, yLabel) {
-  const cpmg = xLabel.startsWith("CPMG"), spinLock = xLabel === "spin-lock strength (Hz)";  // R1rho on resonance
+  const cpmg = xLabel.startsWith("CPMG"), spinLock = xLabel === "spin-lock strength (Hz)",  // R1rho on resonance
+    cleanex = xLabel === "mixing time (s)";
   const W = 640, left = 62, right = 10, top = 8, mainH = 260, gap = 8, lowH = 80;
   const H = top + mainH + gap + lowH + 34;
   if (series.some(s => s.label)) {
@@ -695,7 +696,8 @@ function draw(series, xLabel, yLabel) {
         + (s.err ? ` ± ${fmt(s.err[k])}` : "") + `\nresidual ${fmt(s.residual[k])}`;
       // the server matches a point by its first data column: 1/tcp for CPMG, the spin-lock strength for R1rho
       const source = cpmg ? { set: selected, inv_tcp: 2 * v, y: s.y[k] }
-        : spinLock ? { set: selected, inv_tcp: v, y: s.y[k], lock: 1 } : null;
+        : spinLock ? { set: selected, inv_tcp: v, y: s.y[k], lock: 1 }
+        : cleanex ? { set: selected, inv_tcp: v, y: s.y[k], mixing: 1 } : null;
       points.push([px(v), py(s.y[k]), text, source], [px(v), pr(s.residual[k]), text, source]);
     });
   });
@@ -737,14 +739,15 @@ function showPeak(source) {
     close.onclick = () => { panel.hidden = true; shownPeak = ""; };
     if (!found) { el("div", "no spectrum for this point", panel); return; }
     const setting = source.lock ? `spin lock ${found.inv_tcp} Hz` : `1/tcp ${found.inv_tcp} /s`;
-    el("b", `${source.set}   ${setting}   T ${found.delay} s`, panel);
+    el("b", source.mixing ? `${source.set}   mixing time ${found.delay} s`
+      : `${source.set}   ${setting}   T ${found.delay} s`, panel);
     const views = el("div", null, panel);
     views.className = "views";
     // the same contour levels for both, set by the noise, so the two can be compared
     const top = Math.max(...found.reference.values.flat());
     const levels = [];
     for (let v = 6 * found.reference.noise; v < top; v *= 1.45) levels.push(v);
-    for (const [title, view] of [["this point", found.plane], ["reference (T = 0)", found.reference]]) {
+    for (const [title, view] of [["this point", found.plane], [source.mixing ? "reference" : "reference (T = 0)", found.reference]]) {
       const box = el("div", null, views);
       el("div", `${title}: ${view.file}, S/N ${fmt(view.snr)}`, box);
       contours(view, levels, box);

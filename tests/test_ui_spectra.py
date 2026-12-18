@@ -121,3 +121,39 @@ def test_fit_with_changed_sharing_over_http(server):
     # one point per set: many values fit exactly, so check what is tied together, not that the groups differ
     assert sets["1"]["KEX_0"] == sets["2"]["KEX_0"] and sets["3"]["KEX_0"] == sets["4"]["KEX_0"]
     assert result["dof"] == 4 - 11  # 11 free: two KEX_0 (A and global), one PAPB, four DW, four R20
+
+
+def test_cleanex_point_shows_the_spectrum_of_its_mixing_time(tmp_path):
+    from test_spectra import _nv
+
+    from pikapika.spectra import read_nv
+
+    folder = tmp_path / "spect"
+    folder.mkdir()
+    for number, height in enumerate((1000.0, 150.0, 350.0)):
+        data = np.zeros((16, 32))
+        data[8, 10] = height
+        _nv(folder / f"c{number}.nv", data)
+    _, x, y = read_nv(folder / "c0.nv")
+    (folder / "peaks.xpk").write_text(
+        "label dataset sw sf\nHN 15N\nplane.nv\n3500.000 2400.000\n700.0000 70.0000\n"
+        " HN.L  HN.P  HN.W  15N.L  15N.P  15N.W\n"
+        f"0  {{4.HN}}  {float(x.ppm(10)):.4f}  0.05  {{4.N}}  {float(y.ppm(8)):.4f}  0.05\n")
+    (folder / "list.in").write_text(
+        "BOXSIZE 0\nPEAKLIST peaks.xpk\nMIXING c0.nv 0\nMIXING c1.nv 0.0251\nMIXING c2.nv 0.1002\n")
+    server = make_server(0, token="t", spectra=[folder])
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        text = ("FUNCTION CLEANEX\nMETHOD ONE\nSET 4-HN\nPAR K 0.1 50 10\nPAR R1A 0.1 10 1\nPAR R1B 0.1 10 1\n"
+                "DATA 0 76.0 0 0 0.03\nDATA 0.0251 76.0 0 0.144 0.03\nDATA 0.1002 76.0 0 0.355 0.03\n")
+        assert _call(f"{base}/api/fit?starts=2", text.encode()) == {"started": True}
+        for _ in range(200):
+            if _call(base + "/api/status")["status"] != "running":
+                break
+            threading.Event().wait(0.05)
+        found = _call(f"{base}/api/peak?set=4-HN&inv_tcp=0.1002&y=0.355&mixing=1")
+        assert found["plane"]["file"] == "c2.nv" and found["reference"]["file"] == "c0.nv"
+    finally:
+        server.shutdown()
+        server.server_close()

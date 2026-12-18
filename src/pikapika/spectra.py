@@ -2,7 +2,8 @@
 
 A spectra folder holds the planes (NMRView .nv), the peak list and the list file `list.in` (see extract.py); the
 peaks are integrated when it is opened. R2eff = -ln(I / I0) / T with I0 the mean of the reference planes (T = 0). A
-data point is matched to a plane by residue, 1/tcp and that value.
+data point is matched to a plane by residue, 1/tcp and that value. For CLEANEX-PM it is matched by residue and mixing
+time.
 """
 from __future__ import annotations
 
@@ -114,9 +115,27 @@ class Spectra:
                 best, best_fit = (values[k][0], refs[0], box), fit
         return best
 
-    def peak(self, set_name: str, inv_tcp: float, value: float, series=(), window=(0.25, 2.0)) -> dict | None:
-        """The region around the peak in the point's plane and in the reference plane, for drawing."""
-        found = self.find(set_name, inv_tcp, value, series)
+    def find_mixing(self, set_name: str, mixing: float):
+        """(plane, reference plane, box half width) of this residue's spectrum at this mixing time (s), or None.
+
+        The reference is the plane listed with mixing time 0; without one, the plane of the shortest mixing time.
+        """
+        label = _residue(set_name)
+        for planes, box in self.groups:
+            marked = [p for p in planes if p.inv_tcp == 0 and label in p.peaks]
+            here = [p for p in marked if abs(p.delay - mixing) <= 1e-4 + 1e-3 * abs(mixing)]
+            if here and (others := [p for p in marked if p is not here[0]]):
+                reference = next((p for p in others if p.delay == 0), min(others, key=lambda p: p.delay))
+                return here[0], reference, box
+        return None
+
+    def peak(self, set_name: str, inv_tcp: float, value: float, series=(), window=(0.25, 2.0),
+             mixing: bool = False) -> dict | None:
+        """The region around the peak in the point's plane and in the reference plane, for drawing.
+
+        With `mixing` (CLEANEX-PM) `inv_tcp` is the mixing time and `value` is not used.
+        """
+        found = self.find_mixing(set_name, inv_tcp) if mixing else self.find(set_name, inv_tcp, value, series)
         if found is None:
             return None
         plane, reference, box = found

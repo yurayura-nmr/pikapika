@@ -71,3 +71,24 @@ def test_reads_tiles_and_matches_a_point_to_its_plane(tmp_path):
     assert spectra.peak("7-HN", 200, r2 + 0.02, curve) is not None  # re-picked peak: the curve still fits
     other_field = [(nu, y + 8) for nu, y in curve]
     assert spectra.peak("7-HN", 200, r2, other_field) is None
+
+
+def test_cleanex_planes_are_matched_by_residue_and_mixing_time(tmp_path):
+    rows = []
+    for number, (tm, height) in enumerate(((0, 1000.0), (0.0251, 150.0), (0.1002, 350.0))):
+        data = np.zeros((16, 32))
+        data[8, 10] = height
+        _nv(tmp_path / f"c{number}.nv", data)
+        rows.append(f"MIXING c{number}.nv {tm}")
+    _, x, y = read_nv(tmp_path / "c0.nv")
+    (tmp_path / "peaks.xpk").write_text(
+        "label dataset sw sf\nHN 15N\nplane.nv\n3500.000 2400.000\n700.0000 70.0000\n"
+        " HN.L  HN.P  HN.W  15N.L  15N.P  15N.W\n"
+        f"0  {{4.HN}}  {float(x.ppm(10)):.4f}  0.05  {{4.N}}  {float(y.ppm(8)):.4f}  0.05\n")
+    (tmp_path / "list.in").write_text("\n".join(["BOXSIZE 0", "PEAKLIST peaks.xpk", *rows]))
+    spectra = Spectra([tmp_path])
+    found = spectra.peak("4-HN", 0.1002, 0.0, mixing=True)
+    assert found["plane"]["file"] == "c2.nv" and found["reference"]["file"] == "c0.nv"
+    assert found["delay"] == 0.1002 and found["intensity"] == 350.0
+    assert spectra.peak("4-HN", 0.05, 0.0, mixing=True) is None
+    assert spectra.peak("9-HN", 0.1002, 0.0, mixing=True) is None
