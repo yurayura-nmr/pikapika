@@ -80,3 +80,11 @@ def test_tolerance_follows_a_moved_peak(tmp_path):
     listing.write_text(listing.read_text() + "\nTOLERANCE 350 0\n")
     followed = load(listing)
     assert followed.planes[1].peaks["7.HN"][2] == 400 and followed.planes[0].peaks["7.HN"][2] == 1000
+
+
+def test_field_is_read_from_the_planes_when_not_given(tmp_path):
+    from pikapika.extract import load
+
+    listing = _project(tmp_path, [(1000, 0, 0), (400, 0.03, 100), (410, 0.03, 100)])
+    listing.write_text(listing.read_text().replace("FIELD 70.0\n", "").replace("FIELD 70.0", ""))
+    assert load(listing).field == 70.0  # the 15N frequency written in the planes

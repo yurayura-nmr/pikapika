@@ -157,3 +157,28 @@ def test_cleanex_point_shows_the_spectrum_of_its_mixing_time(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_planes_described_in_the_page_are_attached_for_hover(server, tmp_path):
+    """What the plane table sends: planes, peak list and a generated list file; then the residue check."""
+    from test_spectra import _nv
+
+    from pikapika.spectra import read_nv
+
+    for number, height in enumerate((1000.0, 150.0)):
+        data = np.zeros((16, 32))
+        data[8, 10] = height
+        _nv(tmp_path / f"c{number}.nv", data)
+    _, x, y = read_nv(tmp_path / "c0.nv")
+    (tmp_path / "peaks.xpk").write_text(
+        "label dataset sw sf\nHN 15N\nplane.nv\n3500.000 2400.000\n700.0000 70.0000\n"
+        " HN.L  HN.P  HN.W  15N.L  15N.P  15N.W\n"
+        f"0  {{4}}  {float(x.ppm(10)):.4f}  0.05  {{4}}  {float(y.ppm(8)):.4f}  0.05\n")
+    (tmp_path / "list.in").write_text("BOXSIZE 1\nPEAKLIST peaks.xpk\nMIXING c0.nv 0\nMIXING c1.nv 0.0251\n")
+    for i, name in enumerate(("c0.nv", "c1.nv", "peaks.xpk", "list.in")):
+        query = urllib.parse.urlencode({"group": "0", "name": name, "first": int(i == 0)})
+        assert _call(f"{server}/api/upload?{query}", (tmp_path / name).read_bytes()) == {"ok": True}
+    report = _call(server + "/api/attach?set=4-HN&set=9-HN", method="POST")
+    assert report["planes"] == 2 and report["peaks"] == 1
+    assert report["found"] == ["4-HN"] and report["missing"] == ["9-HN"]
+    assert _call(server + "/api/attach?set=4-HN", method="POST")["found"] == ["4-HN"]

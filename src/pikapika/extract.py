@@ -3,7 +3,7 @@
 The peak list is an NMRView .xpk file (peaks are picked elsewhere) and the planes are NMRView .nv files. Which plane
 was recorded how is read from a text file with these lines ("#" starts a comment; other keywords are ignored):
 
-    FIELD    70.957              # 15N frequency, MHz
+    FIELD    70.957              # 15N frequency, MHz (default: read from the planes)
     BOXSIZE  1                   # half width of the box that is summed, points: 1 is 3x3 (default)
     TOLERANCE 0  0               # Hz, 1H and 15N: how far the maximum is looked for in each plane (default 0: not)
     PEAKLIST test.xpk
@@ -122,9 +122,10 @@ def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False) 
                 raise ValueError(f"{listing.name}: a SPECTRUM line needs a file, T and 1/tcp")
             name, delay, inv_tcp = text.split(None, 1)[1].rsplit(None, 2)
             spectra.append((beside(name), float(delay), float(inv_tcp)))
-    mixing_only = all(inv == 0 for _, _, inv in spectra)  # CLEANEX-PM: no field is needed
-    if not (peak_file and spectra and (field or mixing_only)):
-        raise ValueError(f"{listing.name} needs FIELD, PEAKLIST and SPECTRUM lines (MIXING lines for CLEANEX-PM)")
+    if not (peak_file and spectra):
+        raise ValueError(f"{listing.name} needs PEAKLIST and SPECTRUM lines (MIXING lines for CLEANEX-PM)")
+    if not field:  # the 15N frequency of the planes
+        field = round(read_nv(spectra[0][0])[2].sf, 3)
     peaks = read_xpk(peak_file)
     empty = read_xpk(noise_peaks) if noise_peaks else []
     planes, noise = [], []

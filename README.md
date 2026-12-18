@@ -117,9 +117,14 @@ pikapika extract 700/list.in 950/list.in -o pika.in      # two fields
 The web page can do the same from uploaded files. `pikapika ui --spectra path/to/spect` also shows the contours around
 the peak behind each data point, which helps to judge outliers.
 
-For CLEANEX-PM the planes are listed by mixing time (`MIXING cleanex_1.nv 0.0251`, a plane with 0 is the reference), and
-a data point is matched to its spectrum by residue name and mixing time. The intensities themselves can come from any
-program (for example PINT); the peak list only has to carry the same residue names as the input file.
+For CLEANEX-PM, open the input file in the web page, then open "Spectra". Choose the planes (`.nv`) and the peak list
+(`.xpk`), type the mixing time of each plane in the table (0 for the reference), or paste a column of times, and press
+"Show spectra on hover". The page tells you which residues found a peak. A data point is matched to its spectrum by
+residue name and mixing time. The intensities themselves can come from any program (for example PINT). The peak list
+labels may be the residue name or just the residue number.
+
+On the command line, the same is written in `list.in` as `MIXING cleanex_1.nv 0.0251` lines (a plane with 0 is the
+reference); the page can also read such a file ("Already have a list file?").
 
 ## Agent tools (MCP)
 

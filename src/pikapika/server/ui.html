@@ -24,7 +24,8 @@ button.primary { background:var(--s1); color:#fff; border-color:var(--s1); }
 details { margin:-4px 0 12px; } summary { cursor:pointer; color:var(--muted); font-size:13px; }
 details p { font-size:12px; color:var(--muted); margin:6px 0; max-width:60em; } details .row { margin-bottom:6px; }
 label.inline { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--ink); }
-#measured { font-size:13px; white-space:pre-line; margin-bottom:6px; }
+#measured, #plane-msg { font-size:13px; white-space:pre-line; margin-bottom:6px; }
+#plane-table-box { max-height:40vh; overflow:auto; margin-bottom:8px; } #plane-table { width:auto; } #plane-table input { width:9em; padding:2px 6px; } #plane-table td, #plane-table th { padding:2px 8px; }
 fieldset { border:1px solid var(--grid); border-radius:6px; margin:0 0 10px; }
 legend { font-size:12px; color:var(--muted); } legend button { padding:0 8px; font-size:12px; }
 #boxes { display:flex; flex-wrap:wrap; gap:4px 14px; max-height:110px; overflow:auto; }
@@ -67,39 +68,34 @@ svg text { fill:var(--muted); font-size:11px; }
   padding:8px 10px; box-shadow:0 4px 18px rgba(0,0,0,.25); font-size:12px; max-width:calc(100vw - 32px); }
 #peak .views { display:flex; gap:10px; } #peak svg { width:240px; margin:2px 0 0; } #peak svg text { font-size:10px; }
 #peak button { float:right; padding:0 8px; }
+h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px solid var(--grid); }
+.choice { border:1px solid var(--grid); border-radius:8px; padding:8px 12px; margin:0 0 8px; }
+.choice > b { font-weight:600; } .choice > .row { margin:6px 0 2px; }
 [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <h1 title="pronounced pikapika">pika²</h1>
-<form class="row" id="form">
-  <label>Input file<input type="file" id="file" title="A text input file in the pika.in format"></label>
-  <label>Model<select id="model" disabled><option value="">from the file</option></select></label>
-  <label>Random starts<input type="number" id="starts" value="30" min="1" max="10000"></label>
-  <label>Monte Carlo repeats<input type="number" id="mc" value="0" min="0" max="10000"></label>
-  <label>Processes<input type="number" id="jobs" value="1" min="1" max="64"></label>
-  <label>Seed<input type="number" id="seed" value="0"></label>
-  <button class="primary" id="go">Fit</button>
-</form>
-<div class="row">
-  <label>Open a saved project<input type="file" id="open" accept=".json"></label>
-  <button type="button" id="keep" disabled>Save project</button>
+<form id="form"></form>
+<h2 class="step">1 &middot; Start: what do you have?</h2>
+<div class="choice">
+  <b>If you have an input file</b> (pika.in, a text file with FUNCTION, SET and DATA lines)
+  <div class="row">
+    <label>Input file<input type="file" id="file" title="A text input file in the pika.in format"></label>
+    <label>Model<select id="model" disabled><option value="">from the file</option></select></label>
+  </div>
 </div>
-<details id="spectra">
-  <summary>No input file yet? Start from spectra (CPMG)</summary>
-  <p>Select all files of one field together: the list file (list.in), the peak list (.xpk) and the planes
-    (.nv). A second field gets its own selection.</p>
+<div class="choice">
+  <b>If you have a saved project</b> (.pikapika.json from an earlier session)
   <div class="row">
-    <label>Field 1<input type="file" id="field0" multiple></label>
-    <label>Field 2 (optional)<input type="file" id="field1" multiple></label>
-    <label>Empty boxes for noise (optional .xpk)<input type="file" id="noise"></label>
+    <label>Open a saved project<input type="file" id="open" accept=".json"></label>
+    <button type="button" id="keep" disabled>Save project</button>
   </div>
-  <div class="row">
-    <label class="inline"><input type="checkbox" id="shared"> one k<sub>ex</sub> and p<sub>A</sub>p<sub>B</sub> for all
-      residues</label>
-    <button type="button" id="measure">Measure peaks</button>
-  </div>
-</details>
+</div>
+<div class="choice">
+  <b>If you only have spectra</b> (CPMG planes and a peak list, no input file yet)
+  <div class="row"><button type="button" id="to-spectra">Go to step 3: make an input from spectra</button></div>
+</div>
 <div id="measured" role="status"></div>
 <div id="found" role="status"></div>
 <fieldset id="choose" hidden>
@@ -114,8 +110,68 @@ svg text { fill:var(--muted); font-size:11px; }
     top row. The menus start as the input file says.</p>
   <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
 </details>
-<div class="row"><button type="button" id="save" hidden>Download input file</button></div>
+
+<h2 class="step">2 &middot; Fit</h2>
+<div class="row">
+  <label>Random starts<input type="number" id="starts" value="30" min="1" max="10000" form="form"></label>
+  <label>Monte Carlo repeats<input type="number" id="mc" value="0" min="0" max="10000" form="form"></label>
+  <label>Processes<input type="number" id="jobs" value="1" min="1" max="64" form="form"></label>
+  <label>Seed<input type="number" id="seed" value="0" form="form"></label>
+  <button class="primary" id="go" form="form">Fit</button>
+  <button type="button" id="save" hidden>Download input file</button>
+</div>
 <div id="status" role="status"></div>
+
+<h2 class="step">3 &middot; Spectra (optional)</h2>
+<details id="spectra">
+  <summary>Planes and peak list: see the peak behind each data point, or make an input from them</summary>
+  <div class="row">
+    <label>Experiment<select id="plane-kind">
+      <option value="mixing">CLEANEX-PM (mixing times)</option>
+      <option value="cpmg">CPMG (relaxation delay and 1/t<sub>cp</sub>)</option>
+    </select></label>
+    <label>Planes (.nv), all at once<input type="file" id="plane-files" multiple accept=".nv"></label>
+    <label>Peak list (.xpk)<input type="file" id="plane-peaks" accept=".xpk"></label>
+    <label>Box half width (points)<input type="number" id="plane-box" value="1" min="0" max="20"></label>
+  </div>
+  <details id="plane-paste-box">
+    <summary>Paste the times from a list (one line per plane: file number, then the value; "ref" for the reference)</summary>
+    <div class="row">
+      <textarea id="plane-paste" rows="5" cols="40" spellcheck="false" placeholder="001 ref&#10;002 0.004866&#10;003 0.0101375"></textarea>
+      <button type="button" id="plane-fill">Fill the table</button>
+    </div>
+  </details>
+  <div class="scroll" id="plane-table-box" hidden><table id="plane-table"></table></div>
+  <div class="choice">
+    <b>If an input file is loaded above</b> (CLEANEX-PM or CPMG)
+    <div class="row"><button type="button" id="plane-attach" class="primary">Show the spectrum when I hover a point</button></div>
+  </div>
+  <div class="choice" id="plane-make-box">
+    <b>If you have no input file yet</b> (CPMG only)
+    <div class="row">
+      <label class="inline"><input type="checkbox" id="plane-shared"> one k<sub>ex</sub> and p<sub>A</sub>p<sub>B</sub> for
+        all residues</label>
+      <button type="button" id="plane-make" class="primary">Measure peaks and make an input</button>
+    </div>
+  </div>
+  <div id="plane-msg" role="status"></div>
+  <details>
+    <summary>Already have a list file (list.in)? Use it instead of the table</summary>
+    <p>Select all files of one field together: the list file (list.in), the peak list (.xpk) and the planes
+      (.nv). A second field gets its own selection.</p>
+    <div class="row">
+      <label>Field 1<input type="file" id="field0" multiple></label>
+      <label>Field 2 (optional)<input type="file" id="field1" multiple></label>
+      <label>Empty boxes for noise (optional .xpk)<input type="file" id="noise"></label>
+    </div>
+    <div class="row">
+      <label class="inline"><input type="checkbox" id="shared"> one k<sub>ex</sub> and p<sub>A</sub>p<sub>B</sub> for all
+        residues</label>
+      <button type="button" id="measure">Measure peaks</button>
+    </div>
+  </details>
+</details>
+
 <section id="results" hidden>
   <div class="tiles" id="tiles"></div>
   <div id="warnings"></div>
@@ -337,6 +393,10 @@ async function take(file) {
       if (!info.has_errors) $("found").appendChild(document.createTextNode(", no errors in the file"));
     }
     $("go").disabled = !info.supported || !points;
+    if (info.function === "CLEANEX" || info.function?.startsWith("CPMG")) {
+      $("plane-kind").value = info.function === "CLEANEX" ? "mixing" : "cpmg";
+      planeTable();
+    }
     $("save").hidden = !info.supported;
     // changes stay when the new input has the same residues, e.g. after measuring the spectra again
     const names = info.sets.map(s => s.name).join("\n");
@@ -395,6 +455,132 @@ $("measure").onclick = async () => {
     $("measured").textContent = error.message;
   }
   $("measure").disabled = false;
+};
+
+
+// ---- spectra: the planes are described in a table; the list file is made from it ----
+let planeRows = [];  // {file, a, b}: a is the mixing time (CLEANEX) or the delay T (CPMG), b is 1/tcp
+const natural = (x, y) => x.name.localeCompare(y.name, undefined, { numeric: true });
+const planeKind = () => $("plane-kind").value;
+
+function planeTable() {
+  const table = $("plane-table"), cpmg = planeKind() === "cpmg";
+  table.replaceChildren();
+  $("plane-table-box").hidden = !planeRows.length;
+  $("plane-make-box").hidden = !cpmg;
+  if (!planeRows.length) return;
+  const head = el("tr", null, el("thead", null, table));
+  for (const text of ["plane", cpmg ? "T (s), 0 = reference" : "mixing time (s), 0 = reference", cpmg ? "1/tcp (1/s)" : ""])
+    el("th", text, head);
+  const body = el("tbody", null, table);
+  planeRows.forEach(row => {
+    const tr = el("tr", null, body);
+    el("td", row.file.name, tr);
+    for (const key of cpmg ? ["a", "b"] : ["a"]) {
+      const input = el("input", null, el("td", null, tr));
+      input.type = "text"; input.value = row[key] ?? "";
+      input.oninput = () => { row[key] = input.value.trim(); };
+    }
+  });
+}
+$("plane-kind").onchange = planeTable;
+$("to-spectra").onclick = () => {
+  $("spectra").open = true;
+  $("plane-kind").value = "cpmg";
+  planeTable();
+  $("spectra").scrollIntoView({ behavior: "smooth" });
+};
+planeTable();
+$("plane-files").onchange = () => {
+  planeRows = [...$("plane-files").files].sort(natural).map(file => ({ file, a: "", b: "" }));
+  planeTable();
+};
+
+// "001 ref", "002 0.004866": the first number is matched to the digits in a file name, else the line order is used
+$("plane-fill").onclick = () => {
+  const cpmg = planeKind() === "cpmg";
+  const lines = $("plane-paste").value.split(/\r?\n/).map(l => l.replace(/\\+\s*$/, "").trim().split(/\s+/)).filter(t => t[0]);
+  const value = t => /^ref/i.test(t) ? "0" : t;
+  const usable = lines.filter(t => t.length >= 2 && !isNaN(Number(value(t[t.length - 1]))));
+  const digits = f => (f.name.match(/\d+/g) ?? []).map(Number);
+  let used = 0;
+  usable.forEach((t, i) => {
+    const key = /^\d+$/.test(t[0]) ? Number(t[0]) : null;
+    const row = (key !== null && planeRows.find(r => digits(r.file).includes(key))) || planeRows[i];
+    if (!row) return;
+    if (cpmg && t.length >= 3) { row.a = value(t[1]); row.b = value(t[2]); }
+    else if (cpmg) { row.a = row.a || "0.03"; row.b = value(t[1]); }
+    else row.a = value(t[t.length - 1]);
+    used++;
+  });
+  $("plane-msg").textContent = planeRows.length
+    ? `${used} of ${planeRows.length} planes filled.` + (used < planeRows.length ? " Fill in the others by hand." : "")
+    : "Choose the planes first.";
+  planeTable();
+};
+
+// the list file as text, or an error that says what is missing
+function planeListing() {
+  const cpmg = planeKind() === "cpmg", peakFile = $("plane-peaks").files[0];
+  if (!peakFile) throw new Error("Choose the peak list (.xpk) first.");
+  if (!planeRows.length) throw new Error("Choose the planes (.nv) first.");
+  const lines = [`BOXSIZE ${Number($("plane-box").value) || 0}`, `PEAKLIST ${peakFile.name}`];
+  for (const row of planeRows) {
+    const a = Number(row.a), b = Number(row.b);
+    if (row.a === "" || isNaN(a) || (cpmg && (row.b === "" || isNaN(b))))
+      throw new Error(`Give a number for ${row.file.name} in the table.`);
+    lines.push(cpmg ? `SPECTRUM ${row.file.name} ${a} ${b}` : `MIXING ${row.file.name} ${a}`);
+  }
+  if (!planeRows.some(r => Number(r.a) === 0)) throw new Error("No plane is marked as the reference (value 0).");
+  return lines.join("\n") + "\n";
+}
+async function planeUpload() {
+  const text = planeListing();
+  const files = [...planeRows.map(r => r.file), $("plane-peaks").files[0], new File([text], "list.in")];
+  for (const [i, file] of files.entries()) {
+    $("plane-msg").textContent = `Reading file ${i + 1} of ${files.length} ...`;
+    await api("/api/upload?" + new URLSearchParams({ group: "0", name: file.name, first: i ? "0" : "1" }),
+      { method: "POST", body: file.size ? file : new File([" "], file.name) });
+  }
+}
+$("plane-attach").onclick = async () => {
+  $("plane-attach").disabled = true;
+  try {
+    const sets = [...boxes()].map(b => b.value);
+    if (!sets.length) throw new Error("Choose the input file first, so that the residues can be checked.");
+    await planeUpload();
+    const query = new URLSearchParams(); sets.forEach(n => query.append("set", n));
+    const report = await (await api("/api/attach?" + query, { method: "POST" })).json();
+    peaks.clear(); shownPeak = ""; $("peak").hidden = true; hasSpectra = true;
+    $("plane-msg").textContent = `${report.planes} planes, ${report.peaks} peaks in the peak list. `
+      + `${report.found.length} of ${sets.length} residues have a peak.`
+      + (report.missing.length ? ` No peak found for: ${report.missing.join(", ")}.` : "")
+      + (report.found.length ? " Hover over a data point to see its spectrum." : "");
+  } catch (error) {
+    $("plane-msg").textContent = error.message;
+  }
+  $("plane-attach").disabled = false;
+};
+$("plane-make").onclick = async () => {
+  $("plane-make").disabled = true;
+  try {
+    await planeUpload();
+    $("plane-msg").textContent = "Measuring peaks ...";
+    const report = await (await api("/api/extract?shared=" + ($("plane-shared").checked ? 1 : 0), { method: "POST" })).json();
+    peaks.clear(); shownPeak = ""; $("peak").hidden = true; hasSpectra = true;
+    $("plane-msg").textContent = report.fields.map(f => {
+      const left = Object.entries(f.left_out);
+      return `${f.field} MHz: ${f.residues} residues, errors from ${f.error_from}`
+        + (left.length ? `; left out or incomplete: ${left.map(([n, why]) => `${n} (${why})`).join(", ")}` : "");
+    }).join("\n");
+    $("file").value = "";
+    $("results").hidden = true;
+    $("status").textContent = "";
+    await take(new File([report.input], "from_spectra.in"));
+  } catch (error) {
+    $("plane-msg").textContent = error.message;
+  }
+  $("plane-make").disabled = false;
 };
 
 function saveAs(blob, name) {

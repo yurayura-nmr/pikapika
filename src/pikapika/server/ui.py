@@ -60,6 +60,18 @@ class State:
             text, report, self.spectra = self.uploads.extract(shared)
         return {"input": text, **report}
 
+    def attach(self, set_names) -> dict:
+        """Use the uploaded planes for the hover display of the input that is being fitted."""
+        with self.lock:
+            if self.uploads is None:
+                raise ValueError("no files were chosen")
+            spectra = self.uploads.attach()
+            self.spectra = spectra
+        found, missing = spectra.matches(list(set_names))
+        planes, _ = spectra.groups[0]
+        return {"planes": len(planes), "peaks": len(planes[0].peaks) if planes else 0, "found": found,
+                "missing": missing}
+
     def start(self, name: str, raw: bytes, options: dict, model: str = "", skip=(), changes=None) -> None:
         with self.lock:
             if self.status == "running":
@@ -212,16 +224,24 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001 - files that cannot be read as described
             return self._json({"error": str(exc)}, 400)
 
+    def _attach(self, query: dict, names):
+        try:
+            return self._json(self.state.attach(names))
+        except Exception as exc:  # noqa: BLE001 - files that cannot be read as described
+            return self._json({"error": str(exc)}, 400)
+
     def do_POST(self):
         url = urlsplit(self.path)
         if not self._allowed():
             return self._json({"error": STALE}, 403)
-        if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract"}:
+        if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract", "/api/attach"}:
             return self._json({"error": "not found"}, 404)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         try:
             if url.path == "/api/extract":
                 return self._extract(query)
+            if url.path == "/api/attach":
+                return self._attach(query, parse_qs(url.query).get("set", []))
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= MAX_UPLOAD:
                 raise ValueError("the file is empty or too large")

@@ -129,6 +129,12 @@ class Spectra:
                 best, best_fit = (values[k][0], refs[0], box), fit
         return best
 
+    def matches(self, set_names) -> tuple[list[str], list[str]]:
+        """Which data sets have a peak in the peak list, and which do not."""
+        known = [planes[0].peaks for planes, _ in self.groups if planes]
+        found = [n for n in set_names if any(_label(n, peaks) in peaks for peaks in known)]
+        return found, [n for n in set_names if n not in found]
+
     def find_mixing(self, set_name: str, mixing: float, value: float | None = None):
         """(plane, reference plane, box half width) of this residue's spectrum at this mixing time (s), or None.
 

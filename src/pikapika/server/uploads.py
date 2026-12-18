@@ -34,11 +34,24 @@ class Uploads:
 
     def _listing(self, folder: Path) -> Path:
         found = [p for p in sorted(folder.iterdir())
-                 if p.stat().st_size < 1_000_000 and re.search(rb"^\s*SPECTRUM\s", p.read_bytes(), re.MULTILINE)]
+                 if p.stat().st_size < 1_000_000 and re.search(rb"^\s*(SPECTRUM|MIXING)\s", p.read_bytes(), re.MULTILINE)]
         if len(found) != 1:
             names = ", ".join(p.name for p in found) or "none"
             raise ValueError(f"each field needs one list file with SPECTRUM lines (list.in); found: {names}")
         return found[0]
+
+    def attach(self) -> Spectra:
+        """The planes of field 1 for drawing only, no input file is made."""
+        folder = Path(self.folder.name) / "0"
+        if not folder.is_dir():
+            raise ValueError("no files were chosen")
+        try:
+            series = load(self._listing(folder), confine=True)
+        except FileNotFoundError as exc:
+            raise ValueError(f"the list file names {Path(exc.filename).name}, which was not among the chosen files") from None
+        spectra = Spectra([])
+        spectra.groups = [(series.planes, series.box)]
+        return spectra
 
     def extract(self, shared: bool = False) -> tuple[str, dict, Spectra]:
         """The input file, the report and the planes for drawing."""
