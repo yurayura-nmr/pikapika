@@ -12,10 +12,11 @@ You type a few commands in a terminal; nothing is installed system-wide, and rem
 [Miniforge](https://github.com/conda-forge/miniforge) or Miniconda and reopen the terminal. Conda gives pikapika its own
 Python, so it cannot disturb other programs on your computer.
 
-**2. Make a separate environment** (once). It brings Python 3.12 and git, which the installation needs:
+**2. Make a separate environment** (once). It brings Python 3.12, git and numba (the compiled kernels; conda has ready-made
+versions for every system, while pip sometimes has to build them and fails):
 
 ```
-conda create -n pikapika --override-channels -c conda-forge python=3.12 pip git
+conda create -n pikapika --override-channels -c conda-forge python=3.12 pip git numba
 ```
 
 Answer `y` when asked. Here `pikapika` is only the name of the environment.
@@ -27,7 +28,8 @@ conda activate pikapika
 pip install "pikapika[fast,plot] @ git+https://github.com/yurayura-nmr/pikapika"
 ```
 
-`fast` adds compiled kernels (Numba) that make large fits several times quicker; `plot` adds the plots (Matplotlib).
+`fast` is the compiled kernels (Numba) that make large fits several times quicker; it is already in the environment from
+step 2. `plot` adds the plots (Matplotlib).
 
 **4. Check that it works:**
 
@@ -43,7 +45,8 @@ terminal.
 `(pikapika)`, you are in the right environment. Commands such as `pikapika fit pika.in` work from any folder; give the
 path to your file, for example `pikapika fit C:\data\run1\pika.in`.
 
-**Update to the newest version** (new features and fixes appear here often; close the web page first):
+**Update to the newest version** (new features and fixes appear here often; close the web page first). This is for an
+existing installation; on a new environment use step 3 instead:
 
 ```
 conda activate pikapika
@@ -57,6 +60,12 @@ Then start `pikapika ui` again. Your own files and results are not touched.
 **If something goes wrong**
 
 - `pikapika: command not found` or "not recognized": the environment is not active; run `conda activate pikapika`.
+- `ModuleNotFoundError: No module named 'numpy'` (or `pydantic`, `scipy`) when starting: pikapika was installed with the
+  update command, which leaves out the packages it needs. Run the install command of step 3.
+- `Failed building wheel for llvmlite` (or numba), common on Intel Macs: pip tried to build Numba itself. Run
+  `conda install -n pikapika -c conda-forge numba`, then the install command of step 3 again. If that is not possible,
+  `pip install "pikapika[plot] @ git+https://github.com/yurayura-nmr/pikapika"` works without Numba; CPMG fits are then
+  slower.
 - `git` not found during installation: you skipped `git` in step 2; run `conda install -n pikapika -c conda-forge git`.
 - Plain `pip install` outside an environment may fail with "externally managed environment" or put pikapika in the wrong
   Python; use the steps above.
