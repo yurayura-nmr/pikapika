@@ -15,6 +15,9 @@ For CLEANEX-PM the planes are listed by mixing time instead (s; 0: the reference
     MIXING   cleanex_0.nv   0
     MIXING   cleanex_1.nv   0.0251
 
+For CLEANEX-PM the planes are listed with MIXING lines (see above) and the data are I / I0 at each mixing time, I0
+being the mean of the reference planes (mixing time 0); the error is sigma / I0, with sigma found in the same two ways.
+
 R2eff = -ln(I / I0) / T, with I0 the mean of the reference planes. Its error is sigma / (I T), where sigma is either
 taken per residue from planes recorded twice, sigma^2 = mean of (difference)^2 / 2, or from boxes placed on empty
 parts of the spectrum (a second peak list): the standard deviation of their sums, plane by plane.
@@ -187,6 +190,68 @@ def rates(series: Series) -> tuple[dict[str, list[tuple[float, float, float]]], 
     return out, skipped
 
 
+def is_mixing(series: Series) -> bool:
+    """True for a CLEANEX-PM series: its planes are listed by mixing time, none has a 1/tcp."""
+    return all(p.inv_tcp == 0 for p in series.planes)
+
+
+def mixing_rates(series: Series) -> tuple[dict[str, list[tuple[float, float, float]]], dict[str, str]]:
+    """Per residue: (mixing time, I / I0, error) of every plane; and what was left out, with the reason."""
+    references = [p for p in series.planes if p.delay == 0]
+    measured = [(k, p) for k, p in enumerate(series.planes) if p.delay > 0]
+    if not references:
+        raise ValueError("no reference plane (mixing time 0) is listed")
+    groups: dict[float, list[Plane]] = {}
+    for _, p in measured:
+        groups.setdefault(p.delay, []).append(p)
+    repeated = [g for g in groups.values() if len(g) > 1]
+    if series.noise is None and not repeated:
+        raise ValueError("no mixing time was recorded twice: give a list of empty boxes to estimate the noise (--noise)")
+    out, skipped = {}, {}
+    for label in series.planes[0].peaks:
+        if any(label not in p.peaks for p in series.planes):
+            skipped[label] = "outside the spectrum in some plane"
+            continue
+        i0 = float(np.mean([p.peaks[label][2] for p in references]))
+        if i0 <= 0:
+            skipped[label] = "the reference intensity is zero or negative"
+            continue
+        sigma = None
+        if series.noise is None:
+            squares = [(p.peaks[label][2] - np.mean([q.peaks[label][2] for q in g])) ** 2 for g in repeated for p in g]
+            sigma = float(np.sqrt(sum(squares) / sum(len(g) - 1 for g in repeated)))
+        values = []
+        for k, p in measured:
+            s = series.noise[k] if sigma is None else sigma
+            if s > 0:
+                values.append((p.delay, float(p.peaks[label][2] / i0), float(s / i0)))
+        if values:
+            out[label] = sorted(values)
+        else:
+            skipped[label] = "no usable intensity"
+    return out, skipped
+
+
+def write_cleanex_input(series: Series, temperature: float = 298.0) -> tuple[str, dict]:
+    """The pika.in text for CLEANEX-PM and a report. The point at mixing time 0 (I / I0 = 0) is written as well."""
+    rates_, skipped = mixing_rates(series)
+    if not rates_:
+        raise ValueError("no residue has usable intensities")
+    names = sorted(rates_, key=lambda n: (int(m[0]) if (m := re.match(r"\d+", n)) else 0, n))
+    lines = ["# written by pikapika extract; CLEANEX-PM, I / I0 with I0 the mean of the reference planes",
+             "FUNCTION CLEANEX", "", "METHOD ONE", "METHOD RANDOM 50", "METHOD MCMIN 50 0.01",
+             "METHOD MCMIN 50 0.001", "METHOD MCMIN 50 0.0001", ""]
+    for name in names:
+        values = rates_[name]
+        error = float(np.mean([e for _, _, e in values]))
+        lines += [f"SET {name.replace('.', '-')}", "PAR K 0.1 200 10", "PAR R1A 0.1 30 3", "FIXED R1B_0 0"]
+        lines += [f" DATA {tm:.6g} {series.field:.3f} 0 {y:.5f} {e:.5f}" for tm, y, e in [(0.0, 0.0, error), *values]]
+    report = {"residues": len(names), "fields": [
+        {"field": series.field, "residues": len(rates_), "left_out": skipped,
+         "error_from": "empty boxes" if series.noise else "repeated planes"}]}
+    return "\n".join(lines) + "\n", report
+
+
 _RANGES = {"KEX_0": "5 4000 10", "PAPB": "0.005 0.2", "DW": "10 4000", "PDW": "1000 10000000"}
 _MODELS = {"CPMG_RICHARDS": ("DW", "PAPB"), "CPMG_MEIBOOM": ("PDW",)}
 
@@ -194,6 +259,12 @@ _MODELS = {"CPMG_RICHARDS": ("DW", "PAPB"), "CPMG_MEIBOOM": ("PDW",)}
 def write_input(fields: list[Series], model: str = "CPMG_RICHARDS", shared: bool = False,
                 temperature: float = 298.0) -> tuple[str, dict]:
     """The pika.in text and a report: residues written and left out, per field."""
+    if all(is_mixing(s) for s in fields):
+        if len(fields) != 1:
+            raise ValueError("CLEANEX-PM: one list of planes is expected")
+        return write_cleanex_input(fields[0], temperature)
+    if any(is_mixing(s) for s in fields):
+        raise ValueError("the planes of the fields must all be CPMG (SPECTRUM lines) or all CLEANEX-PM (MIXING lines)")
     if model not in _MODELS:
         raise ValueError(f"model must be one of {', '.join(_MODELS)}")
     fields = sorted(fields, key=lambda s: s.field)

@@ -46,9 +46,9 @@ def main(argv: list[str] | None = None) -> None:
                    help="figures for publication: data, error bars and curves only")
     g.add_argument("--ylim", type=float, nargs=2, metavar=("MIN", "MAX"),
                    help="y range of every panel, with --publication")
-    e = sub.add_parser("extract", help="make a CPMG pika.in from a peak list and spectra")
+    e = sub.add_parser("extract", help="make a CPMG or CLEANEX-PM pika.in from a peak list and spectra")
     e.add_argument("listing", type=Path, nargs="+",
-                   help="text file with FIELD, PEAKLIST (.xpk) and SPECTRUM (.nv file, T, 1/tcp) lines; one per field")
+                   help="text file with PEAKLIST (.xpk) and SPECTRUM (.nv file, T, 1/tcp) lines (CPMG) or MIXING (.nv file, mixing time) lines (CLEANEX-PM); one per field")
     e.add_argument("-o", "--output", type=Path, required=True, help="the input file to write")
     e.add_argument("--noise", type=Path, metavar="XPK",
                    help="empty boxes for the noise estimate (default: from planes recorded twice)")

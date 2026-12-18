@@ -4,7 +4,7 @@ from test_spectra import _nv
 
 from pikapika.cli import main
 from pikapika.extract import load
-from pikapika.io.inputfile import read_input
+from pikapika.io.inputfile import parse_input, read_input
 from pikapika.spectra import Spectra
 
 XPK = """label dataset sw sf
@@ -88,3 +88,24 @@ def test_field_is_read_from_the_planes_when_not_given(tmp_path):
     listing = _project(tmp_path, [(1000, 0, 0), (400, 0.03, 100), (410, 0.03, 100)])
     listing.write_text(listing.read_text().replace("FIELD 70.0\n", "").replace("FIELD 70.0", ""))
     assert load(listing).field == 70.0  # the 15N frequency written in the planes
+
+
+def test_cleanex_input_from_planes(tmp_path):
+    from pikapika.extract import load, write_input
+
+    rows = []
+    for k, (height, tm) in enumerate(((1000, 0), (100, 0.02), (130, 0.02), (400, 0.05), (990, 0), (600, 0.1))):
+        data = np.zeros((16, 32))
+        data[8, 10] = height
+        _nv(tmp_path / f"p{k}.nv", data)
+        rows.append(f"MIXING p{k}.nv {tm}")
+    _xpk(tmp_path / "peaks.xpk", [("7", 8.0, 118.0)])
+    (tmp_path / "list.in").write_text("\n".join(["PEAKLIST peaks.xpk", *rows]))
+    text, report = write_input([load(tmp_path / "list.in")])
+    assert report["fields"][0]["error_from"] == "repeated planes"
+    doc = parse_input(text.encode())
+    points = doc.sets["7-HN"]
+    i0, sigma = 995.0, 30 / np.sqrt(2)
+    assert doc.function == "CLEANEX" and points[0].y == 0
+    np.testing.assert_allclose([p.y for p in points[1:]], [v / i0 for v in (100, 130, 400, 600)], atol=1e-5)
+    np.testing.assert_allclose([p.err for p in points[1:]], sigma / i0, atol=1e-5)

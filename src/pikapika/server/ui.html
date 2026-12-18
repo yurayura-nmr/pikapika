@@ -77,24 +77,24 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
 <body>
 <h1 title="pronounced pikapika">pika²</h1>
 <form id="form"></form>
-<h2 class="step">1 &middot; Start: what do you have?</h2>
+<h2 class="step" title="Pick the box that matches what you have. You only need one of them.">1 &middot; Start: what do you have?</h2>
 <div class="choice">
   <b>If you have an input file</b> (pika.in, a text file with FUNCTION, SET and DATA lines)
   <div class="row">
     <label>Input file<input type="file" id="file" title="A text input file in the pika.in format"></label>
-    <label>Model<select id="model" disabled><option value="">from the file</option></select></label>
+    <label title="The model is read from the FUNCTION line of the file. If the data allow it, you can choose another one here.">Model<select id="model" disabled><option value="">from the file</option></select></label>
   </div>
 </div>
 <div class="choice">
   <b>If you have a saved project</b> (.pikapika.json from an earlier session)
   <div class="row">
-    <label>Open a saved project<input type="file" id="open" accept=".json"></label>
-    <button type="button" id="keep" disabled>Save project</button>
+    <label title="A project file saved earlier with Save project: input, choices and sharing, ready to fit again.">Open a saved project<input type="file" id="open" accept=".json"></label>
+    <button type="button" id="keep" disabled title="Saves the input and your choices (residues, sharing, settings) in one .pikapika.json file. Spectra are not stored.">Save project</button>
   </div>
 </div>
 <div class="choice">
-  <b>If you only have spectra</b> (CPMG planes and a peak list, no input file yet)
-  <div class="row"><button type="button" id="to-spectra">Go to step 3: make an input from spectra</button></div>
+  <b>If you only have spectra</b> (CLEANEX-PM or CPMG planes and a peak list, no input file yet)
+  <div class="row"><button type="button" id="to-spectra" title="Opens step 3 below. There you choose the planes and the peak list, and pika&sup2; measures the peaks and writes the input file itself.">Go to step 3: make an input from spectra</button></div>
 </div>
 <div id="measured" role="status"></div>
 <div id="found" role="status"></div>
@@ -111,58 +111,61 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
   <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
 </details>
 
-<h2 class="step">2 &middot; Fit</h2>
+<h2 class="step" title="Choose the residues and the sharing above, then press Fit.">2 &middot; Fit</h2>
 <div class="row">
-  <label>Random starts<input type="number" id="starts" value="30" min="1" max="10000" form="form"></label>
-  <label>Monte Carlo repeats<input type="number" id="mc" value="0" min="0" max="10000" form="form"></label>
-  <label>Processes<input type="number" id="jobs" value="1" min="1" max="64" form="form"></label>
-  <label>Seed<input type="number" id="seed" value="0" form="form"></label>
-  <button class="primary" id="go" form="form">Fit</button>
-  <button type="button" id="save" hidden>Download input file</button>
+  <label title="How many random starting points the fit tries. More is slower but finds the best minimum more reliably.">Random starts<input type="number" id="starts" value="30" min="1" max="10000" form="form"></label>
+  <label title="Repeats with noise added to the data, for the errors of the parameters. 0 = off.">Monte Carlo repeats<input type="number" id="mc" value="0" min="0" max="10000" form="form"></label>
+  <label title="Number of CPU cores used at the same time. 1 is the safest on a shared computer.">Processes<input type="number" id="jobs" value="1" min="1" max="64" form="form"></label>
+  <label title="Starting value of the random numbers. The same seed gives the same result again.">Seed<input type="number" id="seed" value="0" form="form"></label>
+  <button class="primary" id="go" form="form" title="Fit the residues ticked above. Needs an input file (step 1).">Fit</button>
+  <button type="button" id="save" hidden title="Writes the input with your sharing and residue choices into it, to run again or to keep.">Download input file</button>
 </div>
 <div id="status" role="status"></div>
 
-<h2 class="step">3 &middot; Spectra (optional)</h2>
+<h2 class="step" title="Optional. Planes let you see the spectrum behind each data point, or let pika&sup2; make the input file for you.">3 &middot; Spectra (optional)</h2>
 <details id="spectra">
-  <summary>Planes and peak list: see the peak behind each data point, or make an input from them</summary>
+  <summary>Planes and peak list: see the peak behind each data point (CLEANEX-PM, CPMG), or make an input from them</summary>
   <div class="row">
-    <label>Experiment<select id="plane-kind">
+    <label title="CLEANEX-PM: planes are listed by mixing time. CPMG: by relaxation delay T and 1/tcp. This follows your input file when one is loaded.">Experiment<select id="plane-kind">
       <option value="mixing">CLEANEX-PM (mixing times)</option>
       <option value="cpmg">CPMG (relaxation delay and 1/t<sub>cp</sub>)</option>
     </select></label>
-    <label>Planes (.nv), all at once<input type="file" id="plane-files" multiple accept=".nv"></label>
-    <label>Peak list (.xpk)<input type="file" id="plane-peaks" accept=".xpk"></label>
-    <label>Box half width (points)<input type="number" id="plane-box" value="1" min="0" max="20"></label>
+    <label title="The NMRView planes (.nv), one per mixing time or delay, including the reference. Select all of them together.">Planes (.nv), all at once<input type="file" id="plane-files" multiple accept=".nv"></label>
+    <label title="Peaks picked in a reference spectrum, saved as an NMRView peak list. The labels should be the residue name (4-HN) or just the number (4), as in your input file.">Peak list (.xpk)<input type="file" id="plane-peaks" accept=".xpk"></label>
+    <label title="The intensity is the sum over a box around each peak. 1 means 3 x 3 points, 2 means 5 x 5. Use 0 for the height of the central point only.">Box half width (points)<input type="number" id="plane-box" value="1" min="0" max="20"></label>
   </div>
   <details id="plane-paste-box">
     <summary>Paste the times from a list (one line per plane: file number, then the value; "ref" for the reference)</summary>
     <div class="row">
       <textarea id="plane-paste" rows="5" cols="40" spellcheck="false" placeholder="001 ref&#10;002 0.004866&#10;003 0.0101375"></textarea>
-      <button type="button" id="plane-fill">Fill the table</button>
+      <button type="button" id="plane-fill" title="Copies the pasted values into the table. A line such as 004 0.0199 is matched to the file whose name contains 4. Check the table afterwards.">Fill the table</button>
     </div>
   </details>
   <div class="scroll" id="plane-table-box" hidden><table id="plane-table"></table></div>
   <div class="choice">
     <b>If an input file is loaded above</b> (CLEANEX-PM or CPMG)
-    <div class="row"><button type="button" id="plane-attach" class="primary">Show the spectrum when I hover a point</button></div>
+    <div class="row"><button type="button" id="plane-attach" class="primary" title="Uses the planes only for drawing. Your input file and the fit are not changed. Needs the input file from step 1 (residue names are checked against it).">Show the spectrum when I hover a point</button></div>
   </div>
   <div class="choice" id="plane-make-box">
-    <b>If you have no input file yet</b> (CPMG only)
+    <b>If you have no input file yet</b> (pika&sup2; measures the peaks itself)
     <div class="row">
-      <label class="inline"><input type="checkbox" id="plane-shared"> one k<sub>ex</sub> and p<sub>A</sub>p<sub>B</sub> for
+      <label class="inline" title="CPMG only: all residues get the same kex and pApB, instead of one value each."><input type="checkbox" id="plane-shared"> one k<sub>ex</sub> and p<sub>A</sub>p<sub>B</sub> for
         all residues</label>
-      <button type="button" id="plane-make" class="primary">Measure peaks and make an input</button>
+      <button type="button" id="plane-make" class="primary" title="pika&sup2; sums the box around every peak in every plane, takes I / I0 (CLEANEX-PM) or R2,eff (CPMG), estimates the errors from planes recorded twice, and loads the resulting input file.">Measure peaks and make an input</button>
     </div>
+    <p>CLEANEX-PM: I / I0 with I0 the mean of the reference planes (mixing time 0); the errors come from planes
+      recorded twice. CPMG: R<sub>2,eff</sub> from the delay series. To use intensities from another program (for example
+      PINT), load that input file in step 1 and use the button above instead.</p>
   </div>
   <div id="plane-msg" role="status"></div>
   <details>
-    <summary>Already have a list file (list.in)? Use it instead of the table</summary>
+    <summary>CPMG with two fields, noise boxes, or a ready list.in? Use list files instead of the table</summary>
     <p>Select all files of one field together: the list file (list.in), the peak list (.xpk) and the planes
       (.nv). A second field gets its own selection.</p>
     <div class="row">
-      <label>Field 1<input type="file" id="field0" multiple></label>
-      <label>Field 2 (optional)<input type="file" id="field1" multiple></label>
-      <label>Empty boxes for noise (optional .xpk)<input type="file" id="noise"></label>
+      <label title="The list file (list.in), the peak list and the planes of one static field, selected together.">Field 1<input type="file" id="field0" multiple></label>
+      <label title="Same for a second static field. The residues of both fields are fitted together.">Field 2 (optional)<input type="file" id="field1" multiple></label>
+      <label title="A peak list with positions in empty parts of the spectrum. The noise is then taken from these boxes instead of from planes recorded twice.">Empty boxes for noise (optional .xpk)<input type="file" id="noise"></label>
     </div>
     <div class="row">
       <label class="inline"><input type="checkbox" id="shared"> one k<sub>ex</sub> and p<sub>A</sub>p<sub>B</sub> for all
@@ -467,11 +470,13 @@ function planeTable() {
   const table = $("plane-table"), cpmg = planeKind() === "cpmg";
   table.replaceChildren();
   $("plane-table-box").hidden = !planeRows.length;
-  $("plane-make-box").hidden = !cpmg;
+  $("plane-shared").parentElement.hidden = !cpmg;
   if (!planeRows.length) return;
   const head = el("tr", null, el("thead", null, table));
-  for (const text of ["plane", cpmg ? "T (s), 0 = reference" : "mixing time (s), 0 = reference", cpmg ? "1/tcp (1/s)" : ""])
-    el("th", text, head);
+  const hints = ["The plane file.", cpmg ? "Relaxation delay T in seconds. 0 marks the reference plane."
+    : "Mixing time in seconds. 0 marks a reference plane (no mixing).", "Repetition rate 1/tcp of the CPMG block, in 1/s."];
+  ["plane", cpmg ? "T (s), 0 = reference" : "mixing time (s), 0 = reference", cpmg ? "1/tcp (1/s)" : ""]
+    .forEach((text, i) => { el("th", text, head).title = hints[i]; });
   const body = el("tbody", null, table);
   planeRows.forEach(row => {
     const tr = el("tr", null, body);
@@ -486,8 +491,6 @@ function planeTable() {
 $("plane-kind").onchange = planeTable;
 $("to-spectra").onclick = () => {
   $("spectra").open = true;
-  $("plane-kind").value = "cpmg";
-  planeTable();
   $("spectra").scrollIntoView({ behavior: "smooth" });
 };
 planeTable();

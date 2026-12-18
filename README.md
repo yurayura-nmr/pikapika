@@ -117,14 +117,20 @@ pikapika extract 700/list.in 950/list.in -o pika.in      # two fields
 The web page can do the same from uploaded files. `pikapika ui --spectra path/to/spect` also shows the contours around
 the peak behind each data point, which helps to judge outliers.
 
-For CLEANEX-PM, open the input file in the web page, then open "Spectra". Choose the planes (`.nv`) and the peak list
-(`.xpk`), type the mixing time of each plane in the table (0 for the reference), or paste a column of times, and press
-"Show spectra on hover". The page tells you which residues found a peak. A data point is matched to its spectrum by
-residue name and mixing time. The intensities themselves can come from any program (for example PINT). The peak list
-labels may be the residue name or just the residue number.
+For CLEANEX-PM there are two ways, and both stay available:
 
-On the command line, the same is written in `list.in` as `MIXING cleanex_1.nv 0.0251` lines (a plane with 0 is the
-reference); the page can also read such a file ("Already have a list file?").
+- **Intensities from another program** (for example PINT): make the input file from them as in `examples/`, open it in
+  the web page, then open "Spectra" (step 3). Choose the planes (`.nv`) and the peak list (`.xpk`), type the mixing time
+  of each plane in the table (0 for the reference) or paste a column of times, and press "Show the spectrum when I
+  hover a point". The page tells you which residues found a peak. A data point is matched to its spectrum by residue
+  name and mixing time. The peak list labels may be the residue name or just the residue number.
+- **From the planes themselves**: fill the same table without an input file and press "Measure peaks and make an
+  input". The data are I / I0 with I0 the mean of the reference planes (mixing time 0), and the errors come from mixing
+  times recorded twice (or from empty boxes, `--noise`). The input is fitted and the spectra are shown on hover.
+
+On the command line, the planes are listed in `list.in` as `MIXING cleanex_1.nv 0.0251` lines (a plane with 0 is the
+reference); `pikapika extract list.in -o pika.in` makes the input and `pikapika ui --spectra folder` shows the spectra.
+The page can also read such a file ("CPMG with two fields, noise boxes, or a ready list.in?").
 
 ## Agent tools (MCP)
 
