@@ -43,11 +43,14 @@ terminal.
 `(pikapika)`, you are in the right environment. Commands such as `pikapika fit pika.in` work from any folder; give the
 path to your file, for example `pikapika fit C:\data\run1\pika.in`.
 
-**Update to the newest version:**
+**Update to the newest version** (new features and fixes appear here often; close the web page first):
 
 ```
+conda activate pikapika
 pip install --upgrade --force-reinstall --no-deps "pikapika @ git+https://github.com/yurayura-nmr/pikapika"
 ```
+
+Then start `pikapika ui` again. Your own files and results are not touched.
 
 **Remove it:** `conda deactivate`, then `conda env remove -n pikapika`.
 
