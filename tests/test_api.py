@@ -94,3 +94,38 @@ def test_fixing_a_shared_parameter_for_all_leaves_one_value_each():
     assert api.sharing(shared)["sets"]["4-HN"]["R1A_0"] == "global"
     again = api.share(shared, {"R1A_0": {"fixed=9": ["4-HN", "8-HN"]}})
     assert api.sharing(again)["sets"]["8-HN"]["R1A_0"] == "fixed=9"
+
+
+def test_a_parameter_can_be_restrained_to_a_range():
+    from pikapika.io.inputfile import rewrite
+
+    doc = parse_input(CLEANEX.encode())
+    assert api.sharing(doc)["ranges"]["4-HN"] == {"K": "0.1,50,free"}  # fixed parameters have no range
+    held = api.share(doc, {"K#range": {"1,30,rest": ["4-HN"]}})
+    assert api.sharing(held)["ranges"]["4-HN"]["K"] == "1,30,rest"
+    assert api.sharing(held)["ranges"]["8-HN"]["K"] == "0.1,50,free"
+    assert held.params[held.set_params["4-HN"]["K"]].restrained
+    text = rewrite(doc, held).decode()
+    assert "REST K 1 30 0 10" in text or "REST K 1 30" in text
+    assert api.sharing(parse_input(text.encode()))["ranges"] == api.sharing(held)["ranges"]
+    back = api.share(held, {"K#range": {"0.1,50,free": ["4-HN"]}})
+    assert api.sharing(back)["ranges"]["4-HN"]["K"] == "0.1,50,free"
+    for bad in ("1,1,rest", "a,b,rest", "1,2,hard"):
+        with pytest.raises(ValueError):
+            api.share(doc, {"K#range": {bad: ["4-HN"]}})
+    # a restrained fit stays inside the range, even where the data want more
+    inside = api.run_fit(api.share(doc, {"K#range": {"1,3,rest": ["4-HN", "8-HN"]}}), starts=3)
+    assert all(1 - 1e-6 <= s.params["K"] <= 3 + 1e-6 for s in inside.sets.values())
+
+
+def test_a_global_parameter_keeps_its_line_when_its_range_changes():
+    from pikapika.io.inputfile import rewrite
+
+    text = CLEANEX.replace("FIXED R1A_0 7.3", "PAR R1A_0 R1A_0").replace("FIXED R1A_0 11", "PAR R1A_0 R1A_0")
+    text = text.replace("SET 4-HN", "GPAR R1A_0 0.1 30 0 3\nSET 4-HN", 1)
+    doc = parse_input(text.encode())
+    assert api.sharing(doc)["sets"]["4-HN"]["R1A_0"] == "global"
+    held = api.share(doc, {"R1A_0#range": {"2,20,rest": ["8-HN"]}})  # one member changes the shared parameter
+    out = rewrite(doc, held).decode()
+    assert "GREST R1A_0 2 20" in out and "GPAR R1A_0" not in out
+    assert api.sharing(parse_input(out.encode()))["ranges"]["4-HN"]["R1A_0"] == "2,20,rest"

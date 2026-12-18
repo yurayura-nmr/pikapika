@@ -182,6 +182,8 @@ def rewrite(doc: InputFile, changed: InputFile) -> bytes:
     defined = {line.split()[1] for line in doc.lines if line.split()[:1] in (["GPAR"], ["GFIXED"], ["GREST"])}
     new = {p.label: p for p in changed.params if p.label not in defined and ":" not in p.label}
     new_lines = [_param_line("G", label, p) for label, p in new.items()]
+    was_by_label = {p.label: p for p in doc.params}
+    now_by_label = {p.label: p for p in changed.params if ":" not in p.label and p.label in was_by_label}
 
     out: list[str] = []
     seen: dict[str, bool] = {}
@@ -201,6 +203,8 @@ def rewrite(doc: InputFile, changed: InputFile) -> bytes:
             name, kept = "", True
         elif key in {"GPAR", "GFIXED", "GREST"} and tok[1] not in used:
             continue
+        elif key in {"GPAR", "GFIXED", "GREST"} and tok[1] in now_by_label and now_by_label[tok[1]] != was_by_label[tok[1]]:
+            line = _param_line("G", tok[1], now_by_label[tok[1]])  # a global parameter whose range or kind changed
         elif key in {"PAR", "FIXED", "REST"} and kept and name and _own_name(doc.function, renamed, tok[1]) in after[name]:
             mine = _own_name(doc.function, renamed, tok[1])  # the name in the parsed input; the file keeps its own
             old, now = before[name][mine], after[name][mine]

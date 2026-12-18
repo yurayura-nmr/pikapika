@@ -25,7 +25,8 @@ details { margin:-4px 0 12px; } summary { cursor:pointer; color:var(--muted); fo
 details p { font-size:12px; color:var(--muted); margin:6px 0; max-width:60em; } details .row { margin-bottom:6px; }
 label.inline { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--ink); }
 #measured, #plane-msg { font-size:13px; white-space:pre-line; margin-bottom:6px; }
-#plane-table-box { max-height:40vh; overflow:auto; margin-bottom:8px; } #plane-table { width:auto; } #sharing input.fixed { width:5em; padding:1px 4px; margin-left:4px; } #sharing thead th { white-space:nowrap; }
+#plane-table-box { max-height:40vh; overflow:auto; margin-bottom:8px; } #plane-table { width:auto; } #sharing select.rest { border-color:var(--s3); box-shadow:inset 0 0 0 2px var(--s3); } #sharing thead th label.inline { display:inline-flex; margin:0 4px; }
+#sharing input.fixed { width:5em; padding:1px 4px; margin-left:4px; } #sharing thead th { white-space:nowrap; }
 #plane-table input { width:9em; padding:2px 6px; } #plane-table td, #plane-table th { padding:2px 8px; }
 fieldset { border:1px solid var(--grid); border-radius:6px; margin:0 0 10px; }
 legend { font-size:12px; color:var(--muted); } legend button { padding:0 8px; font-size:12px; }
@@ -108,7 +109,8 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
   <summary>Sharing of parameters (local, global, groups)</summary>
   <p>local: the residue has its own value. global: one value for all residues marked global. A, B, C ...: one value per
     group; each parameter has its own groups. To set many at once, click residue names to select them and choose in the
-    top row; with none selected, the top row sets all residues. fixed: the residue keeps the number in the box next
+    top row; with none selected, the top row sets all residues. limits: restrain keeps the fit inside low to high (the menu is then outlined in green; an orange outline marks a choice you changed); without it low to high only sets
+    where the random starts begin. fixed: the residue keeps the number in the box next
     to the menu and that parameter is not fitted (for example R<sub>1,B</sub> = 0 makes the CLEANEX-PM equation simpler
     and needs fewer data points). The menus start as the input file says.</p>
   <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
@@ -278,6 +280,24 @@ const GROUPS = ["local", "global", "A", "B", "C", "D", "E", "F"];
 const choiceOf = (name, key, changed = changes) => changed[name]?.[key] ?? layout?.sets[name]?.[key];
 const isFixed = c => typeof c === "string" && c.startsWith("fixed=");
 const same = (a, b) => a === b || (isFixed(a) && isFixed(b) && Number(a.slice(6)) === Number(b.slice(6)));
+// ranges: "low,high,rest" (the fit stays inside) or "low,high,free" (only the random starts begin there)
+const sameRange = (a, b) => {
+  if (!a || !b) return a === b;
+  const x = a.split(","), y = b.split(",");
+  return x.length === 3 && y.length === 3 && Number(x[0]) === Number(y[0]) && Number(x[1]) === Number(y[1]) && x[2] === y[2];
+};
+const rangeOf = (name, key) => changes[name]?.[key + "#range"] ?? layout?.ranges?.[name]?.[key];
+function setRange(name, key, value) {
+  if (!layout.ranges?.[name]?.[key]) return;
+  const row = changes[name] ??= {};
+  if (sameRange(value, layout.ranges[name][key])) delete row[key + "#range"];
+  else row[key + "#range"] = value;
+  if (!Object.keys(row).length) delete changes[name];
+  dirty = true;
+}
+const restClass = (name, key) => rangeOf(name, key)?.endsWith(",rest") && !isFixed(choiceOf(name, key)) ? " rest" : "";
+const cls = (name, key, value) => (menuClass(key, value, changes[name]?.[key]) + restClass(name, key)).trim();
+const lastRange = {};
 const lastFixed = {};  // the value last typed for a parameter, offered again for the next residue
 const fixedDefault = key => lastFixed[key] ?? (Object.values(layout.sets).map(s => s[key]).find(isFixed)?.slice(6)) ?? "0";
 function setChoice(name, key, value) {
@@ -356,6 +376,39 @@ function sharingTable() {
       sharingTable();
     };
   }
+  // second header row: the range each parameter may take
+  const limits = el("tr", null, head);
+  el("th", "limits", limits).title = "Where each parameter may go. restrain: the fit cannot leave low to high. Not "
+    + "ticked: low to high only sets where the random starts begin. Applies to the selected residues, or to all "
+    + "residues if none is selected.";
+  for (const key of layout.columns) {
+    const cell = el("th", null, limits), names = Object.keys(layout.sets).filter(n => layout.ranges?.[n]?.[key]);
+    if (!names.length) continue;
+    const [low0, high0, mode0] = (lastRange[key] ?? layout.ranges[names[0]][key]).split(",");
+    const number = (value, title) => {
+      const box = el("input", null, cell);
+      box.type = "number"; box.step = "any"; box.className = "fixed"; box.value = value; box.title = title;
+      return box;
+    };
+    const low = number(low0, "lowest value"), high = number(high0, "highest value");
+    const label = el("label", null, cell), hard = el("input", null, label);
+    label.className = "inline"; hard.type = "checkbox"; hard.checked = mode0 === "rest";
+    label.title = "restrain: the fit cannot leave low to high";
+    label.appendChild(document.createTextNode("restrain"));
+    const go = el("button", "set", cell);
+    go.type = "button"; go.title = "Set this range for the selected residues, or for all if none is selected.";
+    go.onclick = () => {
+      const a = Number(low.value), b = Number(high.value);
+      if (low.value === "" || high.value === "" || !isFinite(a) || !isFinite(b) || a >= b) {
+        $("status").textContent = `Give a low and a high value for ${plain(key, layout.columns)}, low below high.`;
+        return;
+      }
+      const text = `${a},${b},${hard.checked ? "rest" : "free"}`;
+      lastRange[key] = text;
+      for (const name of picked.size ? picked : names) setRange(name, key, text);
+      sharingTable();
+    };
+  }
   for (const [name, params] of Object.entries(layout.sets)) {
     const row = el("tr", null, body);
     row.dataset.set = name;
@@ -368,7 +421,10 @@ function sharingTable() {
       menu.append(...options(key).map(o => new Option(o, o)));
       const now = choiceOf(name, key);
       menu.value = isFixed(now) ? "fixed" : now;
-      menu.className = menuClass(key, menu.value, changes[name]?.[key]);
+      const range = !isFixed(now) && rangeOf(name, key);
+      if (range) menu.title = `range ${range.split(",")[0]} to ${range.split(",")[1]}`
+        + (range.endsWith(",rest") ? ", restrained: the fit stays inside" : ", only where the random starts begin");
+      menu.className = cls(name, key, menu.value);
       if (isFixed(now)) {
         const box = el("input", null, cell);
         box.type = "number"; box.step = "any"; box.className = "fixed"; box.value = now.slice(6);
@@ -377,14 +433,14 @@ function sharingTable() {
           if (box.value === "" || !isFinite(Number(box.value))) return;
           lastFixed[key] = box.value;
           setChoice(name, key, `fixed=${Number(box.value)}`);
-          menu.className = menuClass(key, menu.value, changes[name]?.[key]);
+          menu.className = cls(name, key, menu.value);
         };
       }
       menu.onchange = () => {
         const wasFixed = isFixed(choiceOf(name, key));
         setChoice(name, key, menu.value === "fixed" ? `fixed=${Number(fixedDefault(key))}` : menu.value);
         if (wasFixed || menu.value === "fixed") sharingTable();
-        else menu.className = menuClass(key, menu.value, changes[name]?.[key]);
+        else menu.className = cls(name, key, menu.value);
       };
     }
   }

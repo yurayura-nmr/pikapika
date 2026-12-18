@@ -108,14 +108,56 @@ def _choice(name: str, key: str, param: Param) -> str:
     return group[1] if group else label
 
 
+_RANGE = re.compile(r"(-?\d+\.?\d*(?:[eE][-+]?\d+)?),(-?\d+\.?\d*(?:[eE][-+]?\d+)?),(rest|free)")
+
+
+def _range_text(p: Param) -> str:
+    """"low,high,rest" (the fit stays inside) or "low,high,free" (only the random starts begin there)."""
+    return f"{p.low:.10g},{p.high:.10g},{'rest' if p.restrained else 'free'}"
+
+
 def sharing(doc: InputFile) -> dict:
-    """For every set and parameter, how it is shared, and the parameter names in the order they appear."""
+    """For every set and parameter, how it is shared and its range, and the parameter names in the order they appear."""
     sets = {name: {key: _choice(name, key, doc.params[i]) for key, i in ids.items()}
             for name, ids in doc.set_params.items()}
-    return {"columns": list(dict.fromkeys(key for ids in sets.values() for key in ids)), "sets": sets}
+    ranges = {name: {key: _range_text(doc.params[i]) for key, i in ids.items() if not doc.params[i].fixed}
+              for name, ids in doc.set_params.items()}
+    return {"columns": list(dict.fromkeys(key for ids in sets.values() for key in ids)), "sets": sets, "ranges": ranges}
 
 
 def share(doc: InputFile, changes: dict) -> InputFile:
+    """The input with the sharing and the ranges of parameters changed (see _share and _limits)."""
+    ranges = {k: v for k, v in changes.items() if k.endswith("#range")}
+    shared = _share(doc, {k: v for k, v in changes.items() if k not in ranges})
+    return _limits(shared, ranges) if ranges else shared
+
+
+def _limits(doc: InputFile, ranges: dict) -> InputFile:
+    """ranges: {"K#range": {"low,high,rest": [set names]}}. "rest": the fit cannot leave low..high; "free": low..high
+    is only where the random starts begin. A parameter shared by several sets changes for all of them. Fixed
+    parameters are left alone."""
+    params = list(doc.params)
+    for key_range, choices in ranges.items():
+        key = key_range[:-len("#range")]
+        for text, names in choices.items():
+            found = _RANGE.fullmatch(text)
+            if not found:
+                raise ValueError(f"not a range: {text!r}")
+            low, high = sorted((float(found[1]), float(found[2])))
+            if low == high:
+                raise ValueError(f"the range of {key} is empty: {text!r}")
+            for name in names:
+                if name not in doc.sets:
+                    raise ValueError(f"no data set named {name}")
+                index = doc.set_params[name].get(key)
+                if index is not None and not params[index].fixed:
+                    old = params[index]
+                    params[index] = replace(old, low=low, high=high, restrained=found[3] == "rest",
+                                            init=min(max(old.init, low), high))
+    return replace(doc, params=params)
+
+
+def _share(doc: InputFile, changes: dict) -> InputFile:
     """The input with some parameters shared differently.
 
     changes: {parameter: {choice: [set names]}}, where the choice is "local" (the set has its own), "fixed=value" (its
