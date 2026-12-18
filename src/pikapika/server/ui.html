@@ -141,6 +141,8 @@ svg text { fill:var(--muted); font-size:11px; }
 "use strict";
 const $ = id => document.getElementById(id);
 const token = location.hash.slice(1);
+// a new address pasted into an open tab changes only the part after "#", which does not load the page again
+window.addEventListener("hashchange", () => location.reload());
 const COLORS = ["var(--s1)", "var(--s2)", "var(--s3)"];
 let summary = null, selected = null, sortKey = null, sortDown = false, hasSpectra = false, shownPeak = "";
 const peaks = new Map();
@@ -641,7 +643,7 @@ function axisName(node, text) {
 }
 
 function draw(series, xLabel, yLabel) {
-  const cpmg = xLabel.startsWith("CPMG");
+  const cpmg = xLabel.startsWith("CPMG"), spinLock = xLabel === "spin-lock strength (Hz)";  // R1rho on resonance
   const W = 640, left = 62, right = 10, top = 8, mainH = 260, gap = 8, lowH = 80;
   const H = top + mainH + gap + lowH + 34;
   if (series.some(s => s.label)) {
@@ -691,7 +693,9 @@ function draw(series, xLabel, yLabel) {
       marker(i, px(v), pr(s.residual[k]), COLORS[i], root);
       const text = `${s.label ? s.label + "\n" : ""}x ${fmt(v)}\ny ${fmt(s.y[k])}`
         + (s.err ? ` ± ${fmt(s.err[k])}` : "") + `\nresidual ${fmt(s.residual[k])}`;
-      const source = cpmg ? { set: selected, inv_tcp: 2 * v, y: s.y[k] } : null;
+      // the server matches a point by its first data column: 1/tcp for CPMG, the spin-lock strength for R1rho
+      const source = cpmg ? { set: selected, inv_tcp: 2 * v, y: s.y[k] }
+        : spinLock ? { set: selected, inv_tcp: v, y: s.y[k], lock: 1 } : null;
       points.push([px(v), py(s.y[k]), text, source], [px(v), pr(s.residual[k]), text, source]);
     });
   });
@@ -732,7 +736,8 @@ function showPeak(source) {
     const close = el("button", "close", panel);
     close.onclick = () => { panel.hidden = true; shownPeak = ""; };
     if (!found) { el("div", "no spectrum for this point", panel); return; }
-    el("b", `${source.set}   1/tcp ${found.inv_tcp} /s   T ${found.delay} s`, panel);
+    const setting = source.lock ? `spin lock ${found.inv_tcp} Hz` : `1/tcp ${found.inv_tcp} /s`;
+    el("b", `${source.set}   ${setting}   T ${found.delay} s`, panel);
     const views = el("div", null, panel);
     views.className = "views";
     // the same contour levels for both, set by the noise, so the two can be compared

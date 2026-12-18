@@ -6,6 +6,7 @@ token printed at startup and name this host, so other web pages cannot drive the
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import tempfile
 import threading
@@ -21,6 +22,13 @@ from .. import api
 from ..io.inputfile import parse_input, rewrite
 
 MAX_UPLOAD = 20_000_000
+STALE = ("this tab does not belong to the pikapika that is running: "
+         "open the address printed in the terminal (after \"pikapika is at\")")
+
+
+class Server(ThreadingHTTPServer):
+    # on Windows, address reuse lets a second server take a port that is in use, and requests go to either one
+    allow_reuse_address = os.name != "nt"
 
 
 class State:
@@ -164,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
             page = resources.files(__package__).joinpath("ui.html").read_bytes()
             return self._send(page, "text/html; charset=utf-8")
         if not self._allowed():
-            return self._json({"error": "forbidden"}, 403)
+            return self._json({"error": STALE}, 403)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         state = self.state
         try:
@@ -204,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         url = urlsplit(self.path)
         if not self._allowed():
-            return self._json({"error": "forbidden"}, 403)
+            return self._json({"error": STALE}, 403)
         if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract"}:
             return self._json({"error": "not found"}, 404)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -250,9 +258,9 @@ def make_server(port: int = 8765, token: str | None = None, spectra=()) -> Threa
     state = State(token or secrets.token_urlsafe(24), spectra or None)
     handler = type("BoundHandler", (Handler,), {"state": state})
     try:
-        return ThreadingHTTPServer(("127.0.0.1", port), handler)
+        return Server(("127.0.0.1", port), handler)
     except OSError:  # the port is taken
-        return ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        return Server(("127.0.0.1", 0), handler)
 
 
 def serve(port: int = 8765, open_browser: bool = True, spectra=()) -> None:
