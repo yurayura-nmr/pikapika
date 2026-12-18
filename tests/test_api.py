@@ -46,3 +46,51 @@ def test_excluding_a_data_set_drops_its_parameters():
     assert api.run_fit(less, starts=3).n_free == 4 and len(doc.sets) == 2
     with pytest.raises(ValueError, match="no data set named 9-HN"):
         api.exclude(doc, ["9-HN"])
+
+
+CLEANEX = """FUNCTION CLEANEX
+SET 4-HN
+PAR K 0.1 50 10
+FIXED R1A_0 7.3
+FIXED R1B_0 0
+DATA 0 76 0 0 0.03
+DATA 0.0251 76 0 0.14 0.03
+DATA 0.1002 76 0 0.35 0.03
+SET 8-HN
+PAR K 0.1 50 10
+FIXED R1A_0 11
+FIXED R1B_0 0
+DATA 0 76 0 0 0.03
+DATA 0.0251 76 0 0.16 0.03
+DATA 0.1002 76 0 0.42 0.03
+"""
+
+
+def test_a_parameter_can_be_fixed_and_freed_again():
+    from pikapika.io.inputfile import rewrite
+
+    doc = parse_input(CLEANEX.encode())
+    shown = api.sharing(doc)["sets"]
+    assert shown["4-HN"] == {"K": "local", "R1A_0": "fixed=7.3", "R1B_0": "fixed=0"}
+    fixed = api.share(doc, {"K": {"fixed=12.5": ["4-HN", "8-HN"]}, "R1A_0": {"fixed=7.3": ["8-HN"]}})
+    assert api.sharing(fixed)["sets"]["8-HN"] == {"K": "fixed=12.5", "R1A_0": "fixed=7.3", "R1B_0": "fixed=0"}
+    text = rewrite(doc, fixed).decode()
+    assert "FIXED K 12.5" in text and "FIXED R1A_0 7.3" in text and "PAR\tK" not in text.replace(" ", "\t")
+    assert api.sharing(parse_input(text.encode()))["sets"] == api.sharing(fixed)["sets"]
+    freed = api.share(fixed, {"K": {"local": ["4-HN"]}, "R1B_0": {"local": ["4-HN"]}})
+    assert api.sharing(freed)["sets"]["4-HN"] == {"K": "local", "R1A_0": "fixed=7.3", "R1B_0": "local"}
+    k = freed.params[freed.set_params["4-HN"]["R1B_0"]]
+    assert not k.fixed and (k.low, k.high) == (0.0, 100.0)  # the model's limits
+    assert api.share(doc, {"K": {"fixed=0.5": ["4-HN"]}}) != doc
+    with pytest.raises(ValueError, match="number to fix"):
+        api.share(doc, {"K": {"fixed=abc": ["4-HN"]}})
+    result = api.run_fit(api.share(doc, {"K": {"local": ["4-HN", "8-HN"]}}), starts=3)
+    assert set(result.sets["4-HN"].params) == {"K", "R1A_0", "R1B_0"}
+
+
+def test_fixing_a_shared_parameter_for_all_leaves_one_value_each():
+    doc = parse_input(CLEANEX.encode())
+    shared = api.share(doc, {"R1A_0": {"global": ["4-HN", "8-HN"]}})
+    assert api.sharing(shared)["sets"]["4-HN"]["R1A_0"] == "global"
+    again = api.share(shared, {"R1A_0": {"fixed=9": ["4-HN", "8-HN"]}})
+    assert api.sharing(again)["sets"]["8-HN"]["R1A_0"] == "fixed=9"

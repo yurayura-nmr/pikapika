@@ -25,7 +25,8 @@ details { margin:-4px 0 12px; } summary { cursor:pointer; color:var(--muted); fo
 details p { font-size:12px; color:var(--muted); margin:6px 0; max-width:60em; } details .row { margin-bottom:6px; }
 label.inline { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--ink); }
 #measured, #plane-msg { font-size:13px; white-space:pre-line; margin-bottom:6px; }
-#plane-table-box { max-height:40vh; overflow:auto; margin-bottom:8px; } #plane-table { width:auto; } #plane-table input { width:9em; padding:2px 6px; } #plane-table td, #plane-table th { padding:2px 8px; }
+#plane-table-box { max-height:40vh; overflow:auto; margin-bottom:8px; } #plane-table { width:auto; } #sharing input.fixed { width:5em; padding:1px 4px; margin-left:4px; } #sharing thead th { white-space:nowrap; }
+#plane-table input { width:9em; padding:2px 6px; } #plane-table td, #plane-table th { padding:2px 8px; }
 fieldset { border:1px solid var(--grid); border-radius:6px; margin:0 0 10px; }
 legend { font-size:12px; color:var(--muted); } legend button { padding:0 8px; font-size:12px; }
 #boxes { display:flex; flex-wrap:wrap; gap:4px 14px; max-height:110px; overflow:auto; }
@@ -107,7 +108,9 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
   <summary>Sharing of parameters (local, global, groups)</summary>
   <p>local: the residue has its own value. global: one value for all residues marked global. A, B, C ...: one value per
     group; each parameter has its own groups. To set many at once, click residue names to select them and choose in the
-    top row; with none selected, the top row sets all residues. The menus start as the input file says.</p>
+    top row; with none selected, the top row sets all residues. fixed: the residue keeps the number in the box next
+    to the menu and that parameter is not fitted (for example R<sub>1,B</sub> = 0 makes the CLEANEX-PM equation simpler
+    and needs fewer data points). The menus start as the input file says.</p>
   <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
 </details>
 
@@ -273,10 +276,14 @@ let inputSets = "", lastFit = null, dirty = false;
 const GROUPS = ["local", "global", "A", "B", "C", "D", "E", "F"];
 
 const choiceOf = (name, key, changed = changes) => changed[name]?.[key] ?? layout?.sets[name]?.[key];
+const isFixed = c => typeof c === "string" && c.startsWith("fixed=");
+const same = (a, b) => a === b || (isFixed(a) && isFixed(b) && Number(a.slice(6)) === Number(b.slice(6)));
+const lastFixed = {};  // the value last typed for a parameter, offered again for the next residue
+const fixedDefault = key => lastFixed[key] ?? (Object.values(layout.sets).map(s => s[key]).find(isFixed)?.slice(6)) ?? "0";
 function setChoice(name, key, value) {
   if (!layout.sets[name]?.[key]) return;
   const row = changes[name] ??= {};
-  if (value === layout.sets[name][key]) delete row[key];
+  if (same(value, layout.sets[name][key])) delete row[key];
   else row[key] = value;
   if (!Object.keys(row).length) delete changes[name];
   dirty = true;
@@ -308,7 +315,8 @@ function sharingTable() {
   head.replaceChildren(); body.replaceChildren();
   $("sharing").hidden = !layout;
   if (!layout) return;
-  const options = key => [...new Set([...GROUPS, ...Object.values(layout.sets).map(s => s[key]).filter(Boolean)])];
+  const options = key => [...new Set([...GROUPS, ...Object.values(layout.sets).map(s => s[key]).filter(c => c && !isFixed(c))]),
+    "fixed"];
   const top = el("tr", null, head), every = el("th", "set all residues", top);
   every.title = "Click to select or unselect all rows. The menus in this row change the selected residues, or all residues if none is selected.";
   every.onclick = () => {
@@ -328,9 +336,23 @@ function sharingTable() {
     menu.setAttribute("aria-label", `set ${plain(key, layout.columns)} of the selected residues, or of all if none is selected`);
     menu.title = "Applies to the selected residues (click their names), or to all residues if none is selected.";
     menu.append(new Option("...", ""), ...options(key).map(o => new Option(o, o)));
+    const value = el("input", null, cell);
+    value.type = "number"; value.step = "any"; value.className = "fixed"; value.placeholder = "value";
+    value.value = lastFixed[key] ?? "";
+    value.title = "The number to keep the parameter at when you choose fixed.";
     menu.onchange = () => {
       if (!menu.value) return;
-      for (const name of picked.size ? picked : Object.keys(layout.sets)) setChoice(name, key, menu.value);
+      let choice = menu.value;
+      if (choice === "fixed") {
+        if (value.value === "" || !isFinite(Number(value.value))) {
+          $("status").textContent = "Type the value to fix at in the box next to the menu, then choose fixed.";
+          sharingTable();
+          return;
+        }
+        lastFixed[key] = value.value;
+        choice = `fixed=${Number(value.value)}`;
+      }
+      for (const name of picked.size ? picked : Object.keys(layout.sets)) setChoice(name, key, choice);
       sharingTable();
     };
   }
@@ -344,11 +366,25 @@ function sharingTable() {
       const menu = el("select", null, cell);
       menu.setAttribute("aria-label", `${plain(key, layout.columns)} of ${name}`);
       menu.append(...options(key).map(o => new Option(o, o)));
-      menu.value = choiceOf(name, key);
+      const now = choiceOf(name, key);
+      menu.value = isFixed(now) ? "fixed" : now;
       menu.className = menuClass(key, menu.value, changes[name]?.[key]);
+      if (isFixed(now)) {
+        const box = el("input", null, cell);
+        box.type = "number"; box.step = "any"; box.className = "fixed"; box.value = now.slice(6);
+        box.title = "The value this parameter is kept at. It is not fitted.";
+        box.oninput = () => {
+          if (box.value === "" || !isFinite(Number(box.value))) return;
+          lastFixed[key] = box.value;
+          setChoice(name, key, `fixed=${Number(box.value)}`);
+          menu.className = menuClass(key, menu.value, changes[name]?.[key]);
+        };
+      }
       menu.onchange = () => {
-        setChoice(name, key, menu.value);
-        menu.className = menuClass(key, menu.value, changes[name]?.[key]);
+        const wasFixed = isFixed(choiceOf(name, key));
+        setChoice(name, key, menu.value === "fixed" ? `fixed=${Number(fixedDefault(key))}` : menu.value);
+        if (wasFixed || menu.value === "fixed") sharingTable();
+        else menu.className = menuClass(key, menu.value, changes[name]?.[key]);
       };
     }
   }

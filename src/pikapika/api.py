@@ -75,10 +75,33 @@ def convert(doc: InputFile, function: str) -> InputFile:
     return replace(doc, function=function, params=params, set_params=set_params)
 
 
-def _choice(name: str, key: str, label: str) -> str:
-    """How a set's parameter is shared: "local", "global", a group letter, or the input's own name for it."""
+_FIXED = re.compile(r"fixed=(-?\d+\.?\d*(?:[eE][-+]?\d+)?)")
+
+
+def _fixed_value(choice: str) -> float | None:
+    """The value of a choice "fixed=0.5", else None."""
+    found = _FIXED.fullmatch(choice)
+    return float(found[1]) if found else None
+
+
+def _canonical(choice: str) -> str:
+    value = _fixed_value(choice)
+    return choice if value is None else f"fixed={value:.10g}"
+
+
+def _free(doc: InputFile, key: str, param: Param) -> Param:
+    """The parameter as a free one: a fixed one gets the model's limits as its range and starts at its old value."""
+    if not param.fixed:
+        return param
+    limits = MODELS[doc.function].bounds.get(key.upper().split("_")[0], (-1e6, 1e6))
+    return replace(param, fixed=False, low=limits[0], high=limits[1], init=min(max(param.low, limits[0]), limits[1]))
+
+
+def _choice(name: str, key: str, param: Param) -> str:
+    """How a set's parameter is shared: "local", "fixed=value", "global", a group letter, or the input's own name."""
+    label = param.label
     if label.startswith(f"{name}:"):
-        return "local"
+        return f"fixed={param.low:.10g}" if param.fixed else "local"
     if label.upper() in {key.upper(), key.upper().split("_")[0]}:
         return "global"
     group = re.fullmatch(re.escape(key) + "_([A-Z]{1,2})", label)
@@ -87,7 +110,7 @@ def _choice(name: str, key: str, label: str) -> str:
 
 def sharing(doc: InputFile) -> dict:
     """For every set and parameter, how it is shared, and the parameter names in the order they appear."""
-    sets = {name: {key: _choice(name, key, doc.params[i].label) for key, i in ids.items()}
+    sets = {name: {key: _choice(name, key, doc.params[i]) for key, i in ids.items()}
             for name, ids in doc.set_params.items()}
     return {"columns": list(dict.fromkeys(key for ids in sets.values() for key in ids)), "sets": sets}
 
@@ -95,9 +118,10 @@ def sharing(doc: InputFile) -> dict:
 def share(doc: InputFile, changes: dict) -> InputFile:
     """The input with some parameters shared differently.
 
-    changes: {parameter: {choice: [set names]}}, where the choice is "local" (the set has its own), "global" or a group
-    name. Sets with the same parameter and the same choice share one value; each parameter has its own groups. What is
-    not named stays as in the input. Parameters a set does not have are ignored.
+    changes: {parameter: {choice: [set names]}}, where the choice is "local" (the set has its own), "fixed=value" (its
+    own, kept at that value), "global" or a group name. Sets with the same parameter and the same choice share one
+    value; each parameter has its own groups. What is not named stays as in the input. Parameters a set does not have
+    are ignored.
     """
     wanted: dict[tuple[str, str], str] = {}  # (set, parameter) -> choice, only where it differs from the input
     shown = sharing(doc)["sets"]
@@ -105,6 +129,9 @@ def share(doc: InputFile, changes: dict) -> InputFile:
         for choice, names in choices.items():
             if not re.fullmatch(r"[^\s#:]{1,40}", choice):
                 raise ValueError(f"not a group name: {choice!r}")
+            if choice.startswith("fixed=") and _fixed_value(choice) is None:
+                raise ValueError(f"not a number to fix at: {choice!r}")
+            choice = _canonical(choice)
             for name in names:
                 if name not in doc.sets:
                     raise ValueError(f"no data set named {name}")
@@ -117,11 +144,11 @@ def share(doc: InputFile, changes: dict) -> InputFile:
     existing: dict[tuple[str, str], int] = {}
     for name, ids in doc.set_params.items():
         for key, index in ids.items():
-            if (name, key) not in wanted and shown[name][key] != "local":
+            if (name, key) not in wanted and shown[name][key] != "local" and _fixed_value(shown[name][key]) is None:
                 existing.setdefault((key, shown[name][key]), index)
     together: dict[tuple[str, str], list[Param]] = {}
     for (name, key), choice in wanted.items():
-        if choice != "local" and (key, choice) not in existing:
+        if choice != "local" and _fixed_value(choice) is None and (key, choice) not in existing:
             together.setdefault((key, choice), []).append(doc.params[doc.set_params[name][key]])
     taken = {p.label for p in doc.params}
     created = {}
@@ -130,9 +157,9 @@ def share(doc: InputFile, changes: dict) -> InputFile:
         while label in taken:
             label += "_"
         taken.add(label)
-        first = next((p for p in found if not p.fixed), found[0])
-        created[key, choice] = replace(first, label=label, low=min(p.low for p in found),
-                                       high=max(p.high for p in found))
+        free = [_free(doc, key, p) for p in found]
+        first = next((q for p, q in zip(found, free, strict=True) if not p.fixed), free[0])
+        created[key, choice] = replace(first, label=label, low=min(p.low for p in free), high=max(p.high for p in free))
 
     params: list[Param] = []
     moved: dict[object, int] = {}
@@ -151,7 +178,9 @@ def share(doc: InputFile, changes: dict) -> InputFile:
             if choice is None:
                 out[key] = add(index, doc.params[index])
             elif choice == "local":
-                out[key] = add((name, key), replace(doc.params[index], label=f"{name}:{key}"))
+                out[key] = add((name, key), replace(_free(doc, key, doc.params[index]), label=f"{name}:{key}"))
+            elif (value := _fixed_value(choice)) is not None:
+                out[key] = add((name, key), Param(f"{name}:{key}", value, value, value, fixed=True))
             elif (key, choice) in existing:
                 out[key] = add(existing[key, choice], doc.params[existing[key, choice]])
             else:
