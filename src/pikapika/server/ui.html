@@ -107,7 +107,7 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
   <summary>Sharing of parameters (local, global, groups)</summary>
   <p>local: the residue has its own value. global: one value for all residues marked global. A, B, C ...: one value per
     group; each parameter has its own groups. To set many at once, click residue names to select them and choose in the
-    top row. The menus start as the input file says.</p>
+    top row; with none selected, the top row sets all residues. The menus start as the input file says.</p>
   <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
 </details>
 
@@ -291,6 +291,8 @@ function compact(changed) {
 function marks() {
   for (const row of document.querySelectorAll("#sharing tbody tr, #results tbody tr"))
     row.classList.toggle("picked", picked.has(row.dataset.set));
+  const head = document.querySelector("#sharing thead th");  // says which residues the top row acts on
+  if (head) head.textContent = picked.size ? `set the ${picked.size} selected` : "set all residues";
 }
 function pick(name) {
   if (!picked.delete(name)) picked.add(name);
@@ -307,8 +309,8 @@ function sharingTable() {
   $("sharing").hidden = !layout;
   if (!layout) return;
   const options = key => [...new Set([...GROUPS, ...Object.values(layout.sets).map(s => s[key]).filter(Boolean)])];
-  const top = el("tr", null, head), every = el("th", "set selected", top);
-  every.title = "click to select or unselect all rows";
+  const top = el("tr", null, head), every = el("th", "set all residues", top);
+  every.title = "Click to select or unselect all rows. The menus in this row change the selected residues, or all residues if none is selected.";
   every.onclick = () => {
     const all = picked.size < Object.keys(layout.sets).length;
     picked.clear();
@@ -323,10 +325,12 @@ function sharingTable() {
       cell.className = menu.className = "rare";
       cell.title = "usually one value per residue";
     }
-    menu.setAttribute("aria-label", `set ${plain(key, layout.columns)} of the selected residues`);
+    menu.setAttribute("aria-label", `set ${plain(key, layout.columns)} of the selected residues, or of all if none is selected`);
+    menu.title = "Applies to the selected residues (click their names), or to all residues if none is selected.";
     menu.append(new Option("...", ""), ...options(key).map(o => new Option(o, o)));
     menu.onchange = () => {
-      for (const name of picked) setChoice(name, key, menu.value);
+      if (!menu.value) return;
+      for (const name of picked.size ? picked : Object.keys(layout.sets)) setChoice(name, key, menu.value);
       sharingTable();
     };
   }
