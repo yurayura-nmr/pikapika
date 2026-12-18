@@ -5,11 +5,63 @@ page, or an AI agent. Early development.
 
 ## Install
 
+You type a few commands in a terminal; nothing is installed system-wide, and removing it later is one command.
+(Windows: open "Anaconda Prompt" or "Miniforge Prompt" from the Start menu. Mac and Linux: open "Terminal".)
+
+**1. Get conda** (once). If `conda --version` already prints a number, skip this. Otherwise install
+[Miniforge](https://github.com/conda-forge/miniforge) or Miniconda and reopen the terminal. Conda gives pikapika its own
+Python, so it cannot disturb other programs on your computer.
+
+**2. Make a separate environment** (once). It brings Python 3.12 and git, which the installation needs:
+
 ```
+conda create -n pikapika --override-channels -c conda-forge python=3.12 pip git
+```
+
+Answer `y` when asked. Here `pikapika` is only the name of the environment.
+
+**3. Switch to it and install** (the second command downloads pikapika from GitHub and takes a minute or two):
+
+```
+conda activate pikapika
 pip install "pikapika[fast,plot] @ git+https://github.com/yurayura-nmr/pikapika"
 ```
 
-This needs git and Python 3.12 or newer. `fast` adds compiled kernels (Numba), `plot` the plots (Matplotlib).
+`fast` adds compiled kernels (Numba) that make large fits several times quicker; `plot` adds the plots (Matplotlib).
+
+**4. Check that it works:**
+
+```
+pikapika --help
+pikapika ui
+```
+
+The second command opens the web page in your browser. It runs on your own computer only. Close it with Ctrl+C in the
+terminal.
+
+**Every later session:** open the terminal and run `conda activate pikapika` first. If the prompt starts with
+`(pikapika)`, you are in the right environment. Commands such as `pikapika fit pika.in` work from any folder; give the
+path to your file, for example `pikapika fit C:\data\run1\pika.in`.
+
+**Update to the newest version:**
+
+```
+pip install --upgrade --force-reinstall --no-deps "pikapika @ git+https://github.com/yurayura-nmr/pikapika"
+```
+
+**Remove it:** `conda deactivate`, then `conda env remove -n pikapika`.
+
+**If something goes wrong**
+
+- `pikapika: command not found` or "not recognized": the environment is not active; run `conda activate pikapika`.
+- `git` not found during installation: you skipped `git` in step 2; run `conda install -n pikapika -c conda-forge git`.
+- Plain `pip install` outside an environment may fail with "externally managed environment" or put pikapika in the wrong
+  Python; use the steps above.
+- A browser tab that was open from an earlier session shows a message instead of the page: open the address printed in
+  the terminal after "pikapika is at".
+
+Already comfortable with Python environments? `pip install "pikapika[fast,plot] @ git+https://github.com/yurayura-nmr/pikapika"`
+in any Python 3.12 or newer environment with git does the same.
 
 ## Fit
 
