@@ -122,7 +122,11 @@ def sharing(doc: InputFile) -> dict:
             for name, ids in doc.set_params.items()}
     ranges = {name: {key: _range_text(doc.params[i]) for key, i in ids.items() if not doc.params[i].fixed}
               for name, ids in doc.set_params.items()}
-    return {"columns": list(dict.fromkeys(key for ids in sets.values() for key in ids)), "sets": sets, "ranges": ranges}
+    columns = list(dict.fromkeys(key for ids in sets.values() for key in ids))
+    spec = MODELS.get(doc.function)
+    bounds = {key: list(spec.bounds[key.upper().split("_")[0]]) for key in columns
+              if spec and key.upper().split("_")[0] in spec.bounds}  # the model's own limits, the widest range
+    return {"columns": columns, "sets": sets, "ranges": ranges, "bounds": bounds}
 
 
 def share(doc: InputFile, changes: dict) -> InputFile:

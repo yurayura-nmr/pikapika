@@ -25,8 +25,9 @@ details { margin:-4px 0 12px; } summary { cursor:pointer; color:var(--muted); fo
 details p { font-size:12px; color:var(--muted); margin:6px 0; max-width:60em; } details .row { margin-bottom:6px; }
 label.inline { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--ink); }
 #measured, #plane-msg { font-size:13px; white-space:pre-line; margin-bottom:6px; }
-#plane-table-box { max-height:40vh; overflow:auto; margin-bottom:8px; } #plane-table { width:auto; } #sharing select.rest { border-color:var(--s3); box-shadow:inset 0 0 0 2px var(--s3); } #sharing thead th label.inline { display:inline-flex; margin:0 4px; }
-#sharing input.fixed { width:5em; padding:1px 4px; margin-left:4px; } #sharing thead th { white-space:nowrap; }
+#plane-table-box { max-height:40vh; overflow:auto; margin-bottom:8px; } #plane-table { width:auto; } #sharing select.rest { border-color:var(--s3); box-shadow:inset 0 0 0 2px var(--s3); } #limits { margin:8px 0; } #limits .limit { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:3px 0; }
+#limits .name { min-width:4em; font-weight:600; } #limits .note { color:var(--muted); font-size:12px; } #limits input[type=number] { width:6em; padding:2px 6px; }
+#sharing input.fixed { width:6em; padding:1px 4px; margin-left:4px; } #sharing thead th { white-space:nowrap; }
 #plane-table input { width:9em; padding:2px 6px; } #plane-table td, #plane-table th { padding:2px 8px; }
 fieldset { border:1px solid var(--grid); border-radius:6px; margin:0 0 10px; }
 legend { font-size:12px; color:var(--muted); } legend button { padding:0 8px; font-size:12px; }
@@ -108,11 +109,14 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
 <details id="sharing" hidden>
   <summary>Sharing of parameters (local, global, groups)</summary>
   <p>local: the residue has its own value. global: one value for all residues marked global. A, B, C ...: one value per
-    group; each parameter has its own groups. To set many at once, click residue names to select them and choose in the
-    top row; with none selected, the top row sets all residues. limits: restrain keeps the fit inside low to high (the menu is then outlined in green; an orange outline marks a choice you changed); without it low to high only sets
-    where the random starts begin. fixed: the residue keeps the number in the box next
-    to the menu and that parameter is not fitted (for example R<sub>1,B</sub> = 0 makes the CLEANEX-PM equation simpler
-    and needs fewer data points). The menus start as the input file says.</p>
+    group; each parameter has its own groups. fixed: the residue keeps the number in the box next to the menu and that
+    parameter is not fitted (for example R<sub>1,B</sub> = 0 makes the CLEANEX-PM equation simpler and needs fewer
+    data points). restrained: the residue has its own value, and the fit must stay between the low and the high box
+    (green outline); the plain local menu only starts the fit anywhere inside the range of the input file. To set many
+    at once, click residue names to select them and choose in the top row; with none selected, the top row sets all
+    residues. For a global or group value, set its range in "Limits of a shared parameter" under this text. An orange
+    outline marks a choice you changed. The menus start as the input file says.</p>
+  <div id="limits"></div>
   <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
 </details>
 
@@ -288,9 +292,9 @@ const sameRange = (a, b) => {
 };
 const rangeOf = (name, key) => changes[name]?.[key + "#range"] ?? layout?.ranges?.[name]?.[key];
 function setRange(name, key, value) {
-  if (!layout.ranges?.[name]?.[key]) return;
+  if (!layout.sets[name]?.[key]) return;
   const row = changes[name] ??= {};
-  if (sameRange(value, layout.ranges[name][key])) delete row[key + "#range"];
+  if (sameRange(value, layout.ranges?.[name]?.[key])) delete row[key + "#range"];
   else row[key + "#range"] = value;
   if (!Object.keys(row).length) delete changes[name];
   dirty = true;
@@ -298,6 +302,18 @@ function setRange(name, key, value) {
 const restClass = (name, key) => rangeOf(name, key)?.endsWith(",rest") && !isFixed(choiceOf(name, key)) ? " rest" : "";
 const cls = (name, key, value) => (menuClass(key, value, changes[name]?.[key]) + restClass(name, key)).trim();
 const lastRange = {};
+// "restrained" in a residue's menu: its own value (local), kept inside low..high
+const isRestrained = (name, key) => choiceOf(name, key) === "local" && !!rangeOf(name, key)?.endsWith(",rest");
+function clearRange(name, key) {
+  if (changes[name]) delete changes[name][key + "#range"];
+  if (changes[name] && !Object.keys(changes[name]).length) delete changes[name];
+}
+// where a residue's restrained range starts: its range now, else the model's own limits
+const restDefault = (name, key) => {
+  const now = rangeOf(name, key)?.split(",");
+  const wide = layout.bounds?.[key];
+  return [now?.[0] ?? wide?.[0] ?? 0, now?.[1] ?? wide?.[1] ?? 100];
+};
 const lastFixed = {};  // the value last typed for a parameter, offered again for the next residue
 const fixedDefault = key => lastFixed[key] ?? (Object.values(layout.sets).map(s => s[key]).find(isFixed)?.slice(6)) ?? "0";
 function setChoice(name, key, value) {
@@ -320,6 +336,8 @@ function marks() {
     row.classList.toggle("picked", picked.has(row.dataset.set));
   const head = document.querySelector("#sharing thead th");  // says which residues the top row acts on
   if (head) head.textContent = picked.size ? `set the ${picked.size} selected` : "set all residues";
+  for (const button of document.querySelectorAll("#limits button.set"))
+    button.textContent = picked.size ? `set for the ${picked.size} selected` : "set for all residues";
 }
 function pick(name) {
   if (!picked.delete(name)) picked.add(name);
@@ -334,9 +352,10 @@ function sharingTable() {
   const head = document.querySelector("#sharing thead"), body = document.querySelector("#sharing tbody");
   head.replaceChildren(); body.replaceChildren();
   $("sharing").hidden = !layout;
+  $("limits").replaceChildren();
   if (!layout) return;
   const options = key => [...new Set([...GROUPS, ...Object.values(layout.sets).map(s => s[key]).filter(c => c && !isFixed(c))]),
-    "fixed"];
+    "fixed", "restrained"];
   const top = el("tr", null, head), every = el("th", "set all residues", top);
   every.title = "Click to select or unselect all rows. The menus in this row change the selected residues, or all residues if none is selected.";
   every.onclick = () => {
@@ -356,13 +375,30 @@ function sharingTable() {
     menu.setAttribute("aria-label", `set ${plain(key, layout.columns)} of the selected residues, or of all if none is selected`);
     menu.title = "Applies to the selected residues (click their names), or to all residues if none is selected.";
     menu.append(new Option("...", ""), ...options(key).map(o => new Option(o, o)));
-    const value = el("input", null, cell);
-    value.type = "number"; value.step = "any"; value.className = "fixed"; value.placeholder = "value";
+    const value = el("input", null, cell), high = el("input", null, cell);
+    value.type = high.type = "number"; value.step = high.step = "any"; value.className = high.className = "fixed";
+    value.placeholder = "value/low"; high.placeholder = "high";
     value.value = lastFixed[key] ?? "";
-    value.title = "The number to keep the parameter at when you choose fixed.";
+    value.title = "fixed: the number to keep the parameter at. restrained: the lowest value (the highest goes in the box next to it).";
+    high.title = "restrained: the highest value the fit may take.";
     menu.onchange = () => {
       if (!menu.value) return;
       let choice = menu.value;
+      if (choice === "restrained") {
+        const a = Number(value.value), b = Number(high.value);
+        if (value.value === "" || high.value === "" || !isFinite(a) || !isFinite(b) || a >= b) {
+          $("status").textContent = "Type the low and the high value in the two boxes next to the menu, low below high, then choose restrained.";
+          sharingTable();
+          return;
+        }
+        for (const name of picked.size ? picked : Object.keys(layout.sets)) {
+          if (!layout.sets[name][key]) continue;
+          if (choiceOf(name, key) !== "local") setChoice(name, key, "local");
+          setRange(name, key, `${a},${b},rest`);
+        }
+        sharingTable();
+        return;
+      }
       if (choice === "fixed") {
         if (value.value === "" || !isFinite(Number(value.value))) {
           $("status").textContent = "Type the value to fix at in the box next to the menu, then choose fixed.";
@@ -372,31 +408,46 @@ function sharingTable() {
         lastFixed[key] = value.value;
         choice = `fixed=${Number(value.value)}`;
       }
-      for (const name of picked.size ? picked : Object.keys(layout.sets)) setChoice(name, key, choice);
+      for (const name of picked.size ? picked : Object.keys(layout.sets)) {
+        if (isRestrained(name, key)) clearRange(name, key);  // leaving "restrained"
+        setChoice(name, key, choice);
+      }
       sharingTable();
     };
   }
-  // second header row: the range each parameter may take
-  const limits = el("tr", null, head);
-  el("th", "limits", limits).title = "Where each parameter may go. restrain: the fit cannot leave low to high. Not "
-    + "ticked: low to high only sets where the random starts begin. Applies to the selected residues, or to all "
-    + "residues if none is selected.";
+  // the range each parameter may take: one line per parameter, so it is clear which one is being set
+  const panel = $("limits");
+  panel.replaceChildren();
+  el("b", "Limits of a shared parameter (global or group)", panel).title = "restrain: the fit cannot leave low to high. Not ticked: low to high "
+    + "only sets where the random starts begin.";
   for (const key of layout.columns) {
-    const cell = el("th", null, limits), names = Object.keys(layout.sets).filter(n => layout.ranges?.[n]?.[key]);
-    if (!names.length) continue;
-    const [low0, high0, mode0] = (lastRange[key] ?? layout.ranges[names[0]][key]).split(",");
+    // residues whose parameter is shared (global or a group): their range belongs to the group
+    const line = el("div", null, panel), shared = n => !["local", "fixed"].includes(choiceOf(n, key).replace(/=.*/, "")),
+      names = Object.keys(layout.sets).filter(n => layout.sets[n][key] && shared(n));
+    line.className = "limit";
+    symbol(el("span", null, line), key, layout.columns);
+    line.firstChild.className = "name";
+    if (!names.length) {
+      el("span", "no shared value: set a range for one residue with \"restrained\" in its menu", line).className = "note";
+      continue;
+    }
+    const known = names.map(n => layout.ranges?.[n]?.[key]).find(Boolean);  // none yet for a parameter just freed
+    const [low0, high0, mode0] = (lastRange[key] ?? known ?? ",,rest").split(",");
     const number = (value, title) => {
-      const box = el("input", null, cell);
-      box.type = "number"; box.step = "any"; box.className = "fixed"; box.value = value; box.title = title;
+      const box = el("input", null, line);
+      box.type = "number"; box.step = "any"; box.value = value; box.title = title;
       return box;
     };
-    const low = number(low0, "lowest value"), high = number(high0, "highest value");
-    const label = el("label", null, cell), hard = el("input", null, label);
+    el("span", "from", line);
+    const low = number(low0, "lowest value");
+    el("span", "to", line);
+    const high = number(high0, "highest value");
+    const label = el("label", null, line), hard = el("input", null, label);
     label.className = "inline"; hard.type = "checkbox"; hard.checked = mode0 === "rest";
-    label.title = "restrain: the fit cannot leave low to high";
+    label.title = "ticked: the fit cannot leave this range. Not ticked: the range only sets where the random starts begin.";
     label.appendChild(document.createTextNode("restrain"));
-    const go = el("button", "set", cell);
-    go.type = "button"; go.title = "Set this range for the selected residues, or for all if none is selected.";
+    const go = el("button", "", line);
+    go.type = "button"; go.className = "set";
     go.onclick = () => {
       const a = Number(low.value), b = Number(high.value);
       if (low.value === "" || high.value === "" || !isFinite(a) || !isFinite(b) || a >= b) {
@@ -420,7 +471,8 @@ function sharingTable() {
       menu.setAttribute("aria-label", `${plain(key, layout.columns)} of ${name}`);
       menu.append(...options(key).map(o => new Option(o, o)));
       const now = choiceOf(name, key);
-      menu.value = isFixed(now) ? "fixed" : now;
+      const restrained = isRestrained(name, key);
+      menu.value = isFixed(now) ? "fixed" : restrained ? "restrained" : now;
       const range = !isFixed(now) && rangeOf(name, key);
       if (range) menu.title = `range ${range.split(",")[0]} to ${range.split(",")[1]}`
         + (range.endsWith(",rest") ? ", restrained: the fit stays inside" : ", only where the random starts begin");
@@ -436,10 +488,36 @@ function sharingTable() {
           menu.className = cls(name, key, menu.value);
         };
       }
+      if (restrained) {
+        const [lo0, hi0] = rangeOf(name, key).split(",");
+        const lo = el("input", null, cell), hi = el("input", null, cell);
+        lo.type = hi.type = "number"; lo.step = hi.step = "any"; lo.className = hi.className = "fixed";
+        lo.value = lo0; hi.value = hi0;
+        lo.title = "lowest value the fit may take"; hi.title = "highest value the fit may take";
+        const update = () => {
+          const a = Number(lo.value), b = Number(hi.value);
+          if (lo.value === "" || hi.value === "" || !isFinite(a) || !isFinite(b) || a >= b) return;
+          setRange(name, key, `${a},${b},rest`);
+          menu.className = cls(name, key, menu.value);
+        };
+        lo.oninput = hi.oninput = update;
+      }
       menu.onchange = () => {
-        const wasFixed = isFixed(choiceOf(name, key));
+        const wasFixed = isFixed(choiceOf(name, key)), wasRestrained = isRestrained(name, key);
+        if (menu.value === "restrained") {
+          const [a, b] = restDefault(name, key);
+          if (choiceOf(name, key) !== "local") setChoice(name, key, "local");
+          setRange(name, key, `${a},${b},rest`);
+          sharingTable();
+          return;
+        }
+        if (wasRestrained) {  // back to a free range: the original range, or the same one without the limit
+          const original = layout.ranges?.[name]?.[key];
+          if (menu.value === "local") setRange(name, key, original ?? rangeOf(name, key).replace(/rest$/, "free"));
+          else clearRange(name, key);
+        }
         setChoice(name, key, menu.value === "fixed" ? `fixed=${Number(fixedDefault(key))}` : menu.value);
-        if (wasFixed || menu.value === "fixed") sharingTable();
+        if (wasFixed || wasRestrained || menu.value === "fixed") sharingTable();
         else menu.className = cls(name, key, menu.value);
       };
     }

@@ -101,6 +101,7 @@ def test_a_parameter_can_be_restrained_to_a_range():
 
     doc = parse_input(CLEANEX.encode())
     assert api.sharing(doc)["ranges"]["4-HN"] == {"K": "0.1,50,free"}  # fixed parameters have no range
+    assert api.sharing(doc)["bounds"]["K"] == [0.0, 2500.0]  # the model's own limits
     held = api.share(doc, {"K#range": {"1,30,rest": ["4-HN"]}})
     assert api.sharing(held)["ranges"]["4-HN"]["K"] == "1,30,rest"
     assert api.sharing(held)["ranges"]["8-HN"]["K"] == "0.1,50,free"
