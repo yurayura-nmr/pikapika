@@ -22,7 +22,8 @@ def test_warns_about_a_parameter_at_its_limit():
     raw = _input().replace(b"PAR R20_0 5 20 10 10", b"REST R20_0 12 20 10 15")  # truth is 10
     doc = parse_input(raw)
     notes = api.warnings(doc, api.run_fit(doc, starts=3))
-    assert any(n.startswith("R20_0 = 12 sits at its limit") for n in notes), notes
+    assert any(n.startswith("R20_0 = 12 sits at the edge of the range you set (12 to 20") for n in notes), notes
+    assert not any("restraining" in n for n in notes) and any("Consider fixing" in n for n in notes), notes
 
 
 def test_same_data_under_another_model():
@@ -117,6 +118,10 @@ def test_a_parameter_can_be_restrained_to_a_range():
     # a restrained fit stays inside the range, even where the data want more
     inside = api.run_fit(api.share(doc, {"K#range": {"1,3,rest": ["4-HN", "8-HN"]}}), starts=3)
     assert all(1 - 1e-6 <= s.params["K"] <= 3 + 1e-6 for s in inside.sets.values())
+    # at the edge of its own range, the note names that range and does not suggest restraining
+    notes = api.warnings(api.share(doc, {"K#range": {"1,3,rest": ["4-HN", "8-HN"]}}), inside)
+    own = [n for n in notes if n.startswith("K = ") and "range you set (1 to 3" in n]
+    assert own and "restraining" not in own[0] and "Consider fixing it" in own[0], notes
 
 
 def test_a_global_parameter_keeps_its_line_when_its_range_changes():

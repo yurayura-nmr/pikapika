@@ -283,22 +283,33 @@ def warnings(doc: InputFile, result: FitResult) -> list[str]:
     out = []
     spec = MODELS[doc.function]
     at_limit: dict[tuple[str, float], list[str]] = {}
+    at_own: dict[tuple[str, float, float, float], list[str]] = {}  # at a range the user set with REST
     for name, s in result.sets.items():
         for key, value in s.params.items():
             index = doc.set_params[name][key]
             if doc.params[index].fixed:
                 continue
             limits = spec.bounds.get(key.upper().split("_")[0])
-            if doc.params[index].restrained:
+            own = doc.params[index].restrained
+            if own:
                 limits = (doc.params[index].low, doc.params[index].high)
             hit = _limit_hit(value, *limits) if limits else None
-            if hit is not None:
+            if hit is None:
+                continue
+            if own:
+                at_own.setdefault((key, hit, *limits), []).append(name)
+            else:
                 at_limit.setdefault((key, hit), []).append(name)
     for (key, value), sets in at_limit.items():
         where = sets[0] if len(sets) == 1 else f"{len(sets)} sets"
         out.append(f"{key} = {value:.4g} sits at its limit ({where}): the data may not determine it. Consider fixing it "
                    f"(for example at {value:.4g}) or restraining it: FIXED or REST in the input file, or the sharing "
                    "table of the web page")
+    for (key, value, low, high), sets in at_own.items():
+        where = sets[0] if len(sets) == 1 else f"{len(sets)} sets"
+        out.append(f"{key} = {value:.4g} sits at the edge of the range you set ({low:.4g} to {high:.4g}, {where}): "
+                   "the data want a value outside it, or do not determine it. Consider fixing it "
+                   f"(for example at {value:.4g}): FIXED in the input file, or the sharing table of the web page")
     for cluster in result.clusters:
         if cluster.n_starts > 1 and cluster.n_reached_best == 1:
             which = cluster.sets[0] if len(cluster.sets) == 1 else f"the group of {len(cluster.sets)} sets"
