@@ -330,6 +330,8 @@ def summary(doc: InputFile, result: FitResult) -> dict:
     return {
         "function": result.function,
         "chi2": result.chi2,
+        "n_points": result.n_points,
+        "n_parameters": result.n_free,
         "dof": dof,
         "reduced_chi2": result.chi2 / dof if dof > 0 else None,
         "monte_carlo": result.monte_carlo,
@@ -337,6 +339,48 @@ def summary(doc: InputFile, result: FitResult) -> dict:
         "sets": [{"name": n, "chi2": s.chi2, "points": s.n_points, "params": s.params, "se": s.se}
                  for n, s in result.sets.items()],
     }
+
+
+def compare(first: FitResult, second: FitResult) -> dict:
+    """Two fits of the same points: chi2, parameters, information criteria and, for nested models, an F-test.
+
+    chi2 is taken as -2 ln(likelihood) up to a constant (Gaussian errors), so AIC = chi2 + 2k, BIC = chi2 + k ln n and
+    AICc adds 2k(k+1)/(n-k-1). The F-test asks whether the extra parameters of the larger model earn their keep; it is
+    valid only when the smaller model is a special case of the larger one (for example shared parameters against
+    separate ones). AIC and BIC do not need that.
+    """
+    import math
+
+    from scipy import stats
+
+    if first.n_points != second.n_points:
+        raise ValueError(f"the fits use {first.n_points} and {second.n_points} points: compare fits of the same data")
+
+    def row(r: FitResult) -> dict:
+        n, k = r.n_points, r.n_free
+        aic = r.chi2 + 2 * k
+        return {"function": r.function, "chi2": r.chi2, "n_points": n, "n_parameters": k, "dof": n - k,
+                "aic": aic, "aicc": aic + 2 * k * (k + 1) / (n - k - 1) if n - k - 1 > 0 else None,
+                "bic": r.chi2 + k * math.log(n)}
+
+    rows = [row(first), row(second)]
+    out: dict = {"fits": rows}
+    for name in ("aic", "aicc", "bic"):
+        values = [r[name] for r in rows]
+        if None not in values:
+            out[f"lowest_{name}"] = "first" if values[0] <= values[1] else "second"
+    small, large = sorted(range(2), key=lambda i: (rows[i]["n_parameters"], -rows[i]["chi2"]))
+    extra = rows[large]["n_parameters"] - rows[small]["n_parameters"]
+    if extra > 0 and rows[large]["dof"] > 0:
+        gain = rows[small]["chi2"] - rows[large]["chi2"]
+        f = (gain / extra) / (rows[large]["chi2"] / rows[large]["dof"])
+        out["f_test"] = {"simpler": ("first", "second")[small], "larger": ("first", "second")[large],
+                         "extra_parameters": extra, "chi2_gain": gain, "F": f,
+                         "p_value": float(stats.f.sf(f, extra, rows[large]["dof"])),
+                         "note": "valid only if the simpler model is a special case of the larger one"}
+    else:
+        out["f_test"] = None
+    return out
 
 
 def set_detail(doc: InputFile, result: FitResult, name: str, samples: int = 200,

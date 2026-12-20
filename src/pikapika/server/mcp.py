@@ -26,12 +26,27 @@ TOOLS = {
     "list_models": ("Models pikapika can fit, with their parameters and hard limits.", _schema([])),
     "inspect_input": ("Read an input file without fitting: model, data sets, parameter counts.",
                       _schema(["input"], input=_PATH)),
+    "get_sharing": (("How each parameter of each data set is shared: local (its own value), global, a group letter, or "
+                     "fixed=value, with its range (low,high,rest: the fit stays inside; free: only the random starts "
+                     "begin there). Read this before changing the sharing in a fit."),
+                    _schema(["input"], input=_PATH)),
     "fit": (("Global fit of an input file. Returns chi2, parameters per data set and warnings to check before trusting "
              "them. Save with result_path to look at single sets or plot later without fitting again."),
             _schema(["input"], input=_PATH,
                     starts={"type": "integer", "minimum": 1, "default": 30, "description": "random starts"},
                     seed={"type": "integer", "default": 0},
                     exclude={"type": "array", "items": {"type": "string"}, "description": "data sets to leave out"},
+                    model={"type": "string",
+                           "description": "fit the same CPMG data with another two-state model (see inspect_input: models)"},
+                    sharing={"type": "object",
+                             "description": ("change how parameters are shared: {parameter: {choice: [data sets]}}, e.g. "
+                                             "{\"KEX_0\": {\"A\": [\"45-HN\", \"48-HN\"], \"local\": [\"70-HN\"]}}. The choice is "
+                                             "local, global, a group letter, or fixed=value. Sets with the same choice share "
+                                             "one value; what is not named stays as in the input. A range is set with the key "
+                                             "\"PARAMETER#range\": {\"low,high,rest\": [data sets]} (rest: the fit must stay "
+                                             "inside; free: only the random starts begin there). Parameter names: get_sharing."),
+                             "additionalProperties": {"type": "object", "additionalProperties": {
+                                 "type": "array", "items": {"type": "string"}}}},
                     monte_carlo={"type": "integer", "minimum": 0, "default": 0,
                                  "description": "repeats for parameter errors (0: none)"},
                     jobs={"type": "integer", "minimum": 1, "default": 1, "description": "parallel processes"},
@@ -41,6 +56,12 @@ TOOLS = {
                     max_sets={"type": "integer", "minimum": 0, "default": 40,
                               "description": "data sets listed in the answer"},
                     overwrite={"type": "boolean", "default": False})),
+    "compare": (("Compare two saved fits of the same data (for example shared against separate parameters): chi2, number "
+                 "of parameters, AIC, AICc, BIC and, when one fit has more parameters, an F-test of whether they are "
+                 "justified (valid only if the simpler model is a special case of the larger). Lower chi2 alone is not "
+                 "evidence: a model with more parameters always fits at least as well."),
+                _schema(["first", "second"], first={"type": "string", "description": "result_path of one fit"},
+                        second={"type": "string", "description": "result_path of the other fit"})),
     "get_set": ("One data set of a saved result: parameters, and each point with its residual.",
                 _schema(["input", "result_path", "set"], input=_PATH,
                         result_path={"type": "string"}, set={"type": "string"})),
@@ -67,6 +88,17 @@ def _target(path: str, overwrite: bool, suffixes: tuple[str, ...]) -> Path:
     return out
 
 
+def _check_sharing(sharing) -> dict:
+    """sharing must be {parameter: {choice: [data sets]}}; say so in words when it is not."""
+    ok = isinstance(sharing, dict) and all(
+        isinstance(choices, dict) and all(isinstance(names, list) and all(isinstance(n, str) for n in names)
+                                          for names in choices.values()) for choices in sharing.values())
+    if not ok:
+        raise ValueError('sharing must look like {"KEX_0": {"A": ["45-HN", "48-HN"], "local": ["70-HN"]}}: '
+                         "parameter, then choice, then a list of data set names")
+    return sharing
+
+
 def _load(input_path: str, result_path: str):
     doc = read_input(input_path)
     result = FitResult.model_validate_json(Path(result_path).read_text(encoding="utf-8"))
@@ -84,12 +116,17 @@ def inspect_input(input):
 
 
 def fit(input, starts=30, seed=0, monte_carlo=0, jobs=1, result_path=None, csv_path=None, plots_path=None,
-        max_sets=40, overwrite=False, exclude=()):
+        max_sets=40, overwrite=False, exclude=(), model=None, sharing=None):
     # check the outputs before spending time on the fit
     result_file = result_path and _target(result_path, overwrite, (".json",))
     csv_file = csv_path and _target(csv_path, overwrite, (".csv",))
     plots_file = plots_path and _target(plots_path, overwrite, (".pdf", ".png"))
-    doc = api.exclude(read_input(input), exclude)
+    doc = read_input(input)
+    if model:
+        doc = api.convert(doc, model.upper())
+    if sharing:
+        doc = api.share(doc, _check_sharing(sharing))
+    doc = api.exclude(doc, exclude)
     if plots_file and not overwrite:
         from ..report.plots import plot_files, refuse_existing
 
@@ -117,6 +154,15 @@ def fit(input, starts=30, seed=0, monte_carlo=0, jobs=1, result_path=None, csv_p
     return out
 
 
+def get_sharing(input):
+    return api.sharing(read_input(input))
+
+
+def compare(first, second):
+    results = [FitResult.model_validate_json(Path(p).read_text(encoding="utf-8")) for p in (first, second)]
+    return api.compare(*results)
+
+
 def get_set(input, result_path, set):
     doc, result = _load(input, result_path)
     detail = api.set_detail(doc, result, set, samples=2)
@@ -135,7 +181,7 @@ def plot(input, result_path, output, max_pages=None, overwrite=False, style="ana
                                                 overwrite=overwrite, style=style, ylim=ylim)]}
 
 
-_FUNCTIONS = {f.__name__: f for f in (list_models, inspect_input, fit, get_set, plot)}
+_FUNCTIONS = {f.__name__: f for f in (list_models, inspect_input, get_sharing, fit, compare, get_set, plot)}
 
 
 def call(name: str, arguments: dict) -> dict:
