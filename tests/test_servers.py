@@ -36,6 +36,25 @@ def test_agent_tools(tmp_path):
     assert failed and "nonsense" in text
 
 
+def test_fit_can_change_the_model_and_the_sharing(tmp_path):
+    source = tmp_path / "pika.in"
+    source.write_bytes(_input())
+    failed, free = _call("fit", input=str(source), starts=3)
+    assert not failed and free["function"] == "CPMG_MEIBOOM"
+    failed, out = _call("fit", input=str(source), starts=3, model="cpmg_richards")  # same data, another model
+    assert not failed and out["function"] == "CPMG_RICHARDS"
+    failed, out = _call("fit", input=str(source), starts=3, sharing={"PDW": {"fixed=200000": ["5-HN"]}})
+    assert not failed and out["sets"][0]["params"]["PDW"] == pytest.approx(2e5) and out["dof"] == free["dof"] + 1
+    failed, out = _call("fit", input=str(source), starts=3, sharing={"R20_0#range": {"8,12,rest": ["5-HN"]}})
+    assert not failed and 8 <= out["sets"][0]["params"]["R20_0"] <= 12
+    failed, text = _call("fit", input=str(source), sharing={"PDW": {"fixed=1": ["no-such-set"]}})
+    assert failed and "no-such-set" in text
+    failed, text = _call("fit", input=str(source), model="CPMG_NOPE")
+    assert failed and "CPMG_NOPE" in text
+    failed, text = _call("fit", input=str(source), sharing={"PDW": ["5-HN"]})  # wrong shape is refused, in words
+    assert failed and "parameter, then choice" in text
+
+
 def test_web_page_requires_token_and_fits(tmp_path):
     server = make_server(0, token="secret")
     thread = threading.Thread(target=server.serve_forever, daemon=True)

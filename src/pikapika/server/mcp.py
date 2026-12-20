@@ -36,6 +36,17 @@ TOOLS = {
                     starts={"type": "integer", "minimum": 1, "default": 30, "description": "random starts"},
                     seed={"type": "integer", "default": 0},
                     exclude={"type": "array", "items": {"type": "string"}, "description": "data sets to leave out"},
+                    model={"type": "string",
+                           "description": "fit the same CPMG data with another two-state model (see inspect_input: models)"},
+                    sharing={"type": "object",
+                             "description": ("change how parameters are shared: {parameter: {choice: [data sets]}}, e.g. "
+                                             "{\"KEX_0\": {\"A\": [\"45-HN\", \"48-HN\"], \"local\": [\"70-HN\"]}}. The choice is "
+                                             "local, global, a group letter, or fixed=value. Sets with the same choice share "
+                                             "one value; what is not named stays as in the input. A range is set with the key "
+                                             "\"PARAMETER#range\": {\"low,high,rest\": [data sets]} (rest: the fit must stay "
+                                             "inside; free: only the random starts begin there). Parameter names: get_sharing."),
+                             "additionalProperties": {"type": "object", "additionalProperties": {
+                                 "type": "array", "items": {"type": "string"}}}},
                     monte_carlo={"type": "integer", "minimum": 0, "default": 0,
                                  "description": "repeats for parameter errors (0: none)"},
                     jobs={"type": "integer", "minimum": 1, "default": 1, "description": "parallel processes"},
@@ -71,6 +82,17 @@ def _target(path: str, overwrite: bool, suffixes: tuple[str, ...]) -> Path:
     return out
 
 
+def _check_sharing(sharing) -> dict:
+    """sharing must be {parameter: {choice: [data sets]}}; say so in words when it is not."""
+    ok = isinstance(sharing, dict) and all(
+        isinstance(choices, dict) and all(isinstance(names, list) and all(isinstance(n, str) for n in names)
+                                          for names in choices.values()) for choices in sharing.values())
+    if not ok:
+        raise ValueError('sharing must look like {"KEX_0": {"A": ["45-HN", "48-HN"], "local": ["70-HN"]}}: '
+                         "parameter, then choice, then a list of data set names")
+    return sharing
+
+
 def _load(input_path: str, result_path: str):
     doc = read_input(input_path)
     result = FitResult.model_validate_json(Path(result_path).read_text(encoding="utf-8"))
@@ -88,12 +110,17 @@ def inspect_input(input):
 
 
 def fit(input, starts=30, seed=0, monte_carlo=0, jobs=1, result_path=None, csv_path=None, plots_path=None,
-        max_sets=40, overwrite=False, exclude=()):
+        max_sets=40, overwrite=False, exclude=(), model=None, sharing=None):
     # check the outputs before spending time on the fit
     result_file = result_path and _target(result_path, overwrite, (".json",))
     csv_file = csv_path and _target(csv_path, overwrite, (".csv",))
     plots_file = plots_path and _target(plots_path, overwrite, (".pdf", ".png"))
-    doc = api.exclude(read_input(input), exclude)
+    doc = read_input(input)
+    if model:
+        doc = api.convert(doc, model.upper())
+    if sharing:
+        doc = api.share(doc, _check_sharing(sharing))
+    doc = api.exclude(doc, exclude)
     if plots_file and not overwrite:
         from ..report.plots import plot_files, refuse_existing
 
