@@ -26,6 +26,10 @@ TOOLS = {
     "list_models": ("Models pikapika can fit, with their parameters and hard limits.", _schema([])),
     "inspect_input": ("Read an input file without fitting: model, data sets, parameter counts.",
                       _schema(["input"], input=_PATH)),
+    "get_sharing": (("How each parameter of each data set is shared: local (its own value), global, a group letter, or "
+                     "fixed=value, with its range (low,high,rest: the fit stays inside; free: only the random starts "
+                     "begin there). Read this before changing the sharing in a fit."),
+                    _schema(["input"], input=_PATH)),
     "fit": (("Global fit of an input file. Returns chi2, parameters per data set and warnings to check before trusting "
              "them. Save with result_path to look at single sets or plot later without fitting again."),
             _schema(["input"], input=_PATH,
@@ -117,6 +121,10 @@ def fit(input, starts=30, seed=0, monte_carlo=0, jobs=1, result_path=None, csv_p
     return out
 
 
+def get_sharing(input):
+    return api.sharing(read_input(input))
+
+
 def get_set(input, result_path, set):
     doc, result = _load(input, result_path)
     detail = api.set_detail(doc, result, set, samples=2)
@@ -135,7 +143,7 @@ def plot(input, result_path, output, max_pages=None, overwrite=False, style="ana
                                                 overwrite=overwrite, style=style, ylim=ylim)]}
 
 
-_FUNCTIONS = {f.__name__: f for f in (list_models, inspect_input, fit, get_set, plot)}
+_FUNCTIONS = {f.__name__: f for f in (list_models, inspect_input, get_sharing, fit, get_set, plot)}
 
 
 def call(name: str, arguments: dict) -> dict:

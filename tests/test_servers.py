@@ -22,8 +22,10 @@ def test_agent_tools(tmp_path):
     source, saved = tmp_path / "pika.in", tmp_path / "r.json"
     source.write_bytes(_input())
     listed = mcp.handle({"jsonrpc": "2.0", "id": 0, "method": "tools/list"})["result"]["tools"]
-    assert {t["name"] for t in listed} == {"list_models", "inspect_input", "fit", "get_set", "plot"}
+    assert {t["name"] for t in listed} == {"list_models", "inspect_input", "get_sharing", "fit", "get_set", "plot"}
     assert mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+    failed, out = _call("get_sharing", input=str(source))
+    assert not failed and out["columns"] and "5-HN" in out["sets"] and out["sets"]["5-HN"]["PDW"] == "local"
     failed, out = _call("fit", input=str(source), starts=3, result_path=str(saved))
     assert not failed and out["sets"][0]["name"] == "5-HN" and saved.exists()
     failed, out = _call("get_set", input=str(source), result_path=str(saved), set="5-HN")

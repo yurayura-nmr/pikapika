@@ -167,7 +167,7 @@ The page can also read such a file ("CPMG with two fields, noise boxes, or a rea
 claude mcp add pikapika -- pikapika mcp
 ```
 
-The tools are `list_models`, `inspect_input`, `fit`, `get_set` and `plot`. They read and write files on your machine,
+The tools are `list_models`, `inspect_input`, `get_sharing`, `fit`, `get_set` and `plot`. They read and write files on your machine,
 and what they return goes to the model the agent uses: consider that before using unpublished data.
 
 ## Development
