@@ -5,8 +5,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.12", "3.15"]  # oldest supported and newest
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.12", "3.14", "3.15"]  # oldest supported, and the newer ones
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
