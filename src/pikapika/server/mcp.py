@@ -56,6 +56,12 @@ TOOLS = {
                     max_sets={"type": "integer", "minimum": 0, "default": 40,
                               "description": "data sets listed in the answer"},
                     overwrite={"type": "boolean", "default": False})),
+    "compare": (("Compare two saved fits of the same data (for example shared against separate parameters): chi2, number "
+                 "of parameters, AIC, AICc, BIC and, when one fit has more parameters, an F-test of whether they are "
+                 "justified (valid only if the simpler model is a special case of the larger). Lower chi2 alone is not "
+                 "evidence: a model with more parameters always fits at least as well."),
+                _schema(["first", "second"], first={"type": "string", "description": "result_path of one fit"},
+                        second={"type": "string", "description": "result_path of the other fit"})),
     "get_set": ("One data set of a saved result: parameters, and each point with its residual.",
                 _schema(["input", "result_path", "set"], input=_PATH,
                         result_path={"type": "string"}, set={"type": "string"})),
@@ -152,6 +158,11 @@ def get_sharing(input):
     return api.sharing(read_input(input))
 
 
+def compare(first, second):
+    results = [FitResult.model_validate_json(Path(p).read_text(encoding="utf-8")) for p in (first, second)]
+    return api.compare(*results)
+
+
 def get_set(input, result_path, set):
     doc, result = _load(input, result_path)
     detail = api.set_detail(doc, result, set, samples=2)
@@ -170,7 +181,7 @@ def plot(input, result_path, output, max_pages=None, overwrite=False, style="ana
                                                 overwrite=overwrite, style=style, ylim=ylim)]}
 
 
-_FUNCTIONS = {f.__name__: f for f in (list_models, inspect_input, get_sharing, fit, get_set, plot)}
+_FUNCTIONS = {f.__name__: f for f in (list_models, inspect_input, get_sharing, fit, compare, get_set, plot)}
 
 
 def call(name: str, arguments: dict) -> dict:
