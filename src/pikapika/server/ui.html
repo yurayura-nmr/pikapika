@@ -70,7 +70,7 @@ svg text { fill:var(--muted); font-size:11px; }
 #peak { position:fixed; left:16px; bottom:16px; background:var(--bg); border:1px solid var(--grid); border-radius:8px;
   padding:8px 10px; box-shadow:0 4px 18px rgba(0,0,0,.25); font-size:12px; max-width:calc(100vw - 32px); }
 #peak .views { display:flex; gap:10px; } #peak svg { width:240px; margin:2px 0 0; } #peak svg text { font-size:10px; }
-#peak button { float:right; padding:0 8px; } #peak .levels { float:right; margin-right:8px; } #peak .levels button { float:none; margin-left:4px; } #peak .levels span { margin-left:8px; color:var(--muted); } #peak .repick { margin-top:4px; max-width:500px; } #peak .repick button { float:none; margin-left:6px; }
+#peak button { float:right; padding:0 8px; } #peak .levels { float:right; margin-right:8px; } #peak .levels button { float:none; margin-left:4px; } #peak .levels span { margin-left:8px; color:var(--muted); display:inline-block; width:14em; font-variant-numeric:tabular-nums; } #peak .repick { margin-top:4px; max-width:500px; } #peak .repick button { float:none; margin-left:6px; }
 h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px solid var(--grid); }
 .choice { border:1px solid var(--grid); border-radius:8px; padding:8px 12px; margin:0 0 8px; }
 .choice > b { font-weight:600; } .choice > .row { margin:6px 0 2px; }
@@ -1122,7 +1122,7 @@ function drawPeak(source, found) {
     b.disabled = step > 0 ? first() / 1.45 < 2 * noise : first() * 1.45 >= top;
     b.onclick = () => { contourSteps += step; drawPeak(source, found); };
   }
-  el("span", `contours from ${fmt(first() / noise)} x noise`, buttons);
+  el("span", `contours from ${(first() / noise).toFixed(1)} x noise`, buttons);
   const setting = source.lock ? `spin lock ${found.inv_tcp} Hz` : `1/tcp ${found.inv_tcp} /s`;
   el("b", source.mixing ? `${source.set}   mixing time ${found.delay} s`
     : `${source.set}   ${setting}   T ${found.delay} s`, panel);
