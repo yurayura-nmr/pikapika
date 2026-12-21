@@ -70,7 +70,7 @@ svg text { fill:var(--muted); font-size:11px; }
 #peak { position:fixed; left:16px; bottom:16px; background:var(--bg); border:1px solid var(--grid); border-radius:8px;
   padding:8px 10px; box-shadow:0 4px 18px rgba(0,0,0,.25); font-size:12px; max-width:calc(100vw - 32px); }
 #peak .views { display:flex; gap:10px; } #peak svg { width:240px; margin:2px 0 0; } #peak svg text { font-size:10px; }
-#peak button { float:right; padding:0 8px; } #peak .repick { margin-top:4px; max-width:500px; } #peak .repick button { float:none; margin-left:6px; }
+#peak button { float:right; padding:0 8px; } #peak .levels { float:right; margin-right:8px; } #peak .levels button { float:none; margin-left:4px; } #peak .levels span { margin-left:8px; color:var(--muted); } #peak .repick { margin-top:4px; max-width:500px; } #peak .repick button { float:none; margin-left:6px; }
 h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px solid var(--grid); }
 .choice { border:1px solid var(--grid); border-radius:8px; padding:8px 12px; margin:0 0 8px; }
 .choice > b { font-weight:600; } .choice > .row { margin:6px 0 2px; }
@@ -213,6 +213,7 @@ const token = location.hash.slice(1);
 window.addEventListener("hashchange", () => location.reload());
 const COLORS = ["var(--s1)", "var(--s2)", "var(--s3)"];
 let summary = null, selected = null, sortKey = null, sortDown = false, hasSpectra = false, shownPeak = "";
+let contourSteps = 0;  // the lowest contour is 6 x noise, divided by 1.45 once per step (+ lowers it, - raises it)
 const peaks = new Map();
 
 async function api(path, options = {}) {
@@ -1098,31 +1099,46 @@ function showPeak(source) {
     if (!peaks.has(query)) peaks.set(query, getJSON("/api/peak?" + query).catch(() => null));
     const found = await peaks.get(query);
     if (query !== shownPeak) return;
-    const panel = $("peak");
-    panel.replaceChildren();
-    panel.hidden = false;
-    const close = el("button", "close", panel);
-    close.onclick = () => { panel.hidden = true; shownPeak = ""; };
-    if (!found) { el("div", "no spectrum for this point", panel); return; }
-    const setting = source.lock ? `spin lock ${found.inv_tcp} Hz` : `1/tcp ${found.inv_tcp} /s`;
-    el("b", source.mixing ? `${source.set}   mixing time ${found.delay} s`
-      : `${source.set}   ${setting}   T ${found.delay} s`, panel);
-    const views = el("div", null, panel);
-    views.className = "views";
-    // the same contour levels for both, set by the noise, so the two can be compared
-    const top = Math.max(...found.reference.values.flat());
-    const levels = [];
-    for (let v = 6 * found.reference.noise; v < top; v *= 1.45) levels.push(v);
-    const result = el("div", null, panel);  // what a click in the left plot measured
-    result.className = "repick";
-    for (const [title, view] of [["this point", found.plane], [source.mixing ? "reference" : "reference (T = 0)", found.reference]]) {
-      const box = el("div", null, views);
-      el("div", `${title}: ${view.file}, S/N ${fmt(view.snr)}`, box);
-      const pick = title === "this point" && !source.lock ? (x, y) => repick(source, x, y, result) : null;
-      contours(view, levels, box, pick);
-    }
-    if (!source.lock) result.textContent = "Click in the left plot to measure this point at another position.";
+    drawPeak(source, found);
   }, 120);
+}
+
+function drawPeak(source, found) {
+  const panel = $("peak");
+  panel.replaceChildren();
+  panel.hidden = false;
+  const close = el("button", "close", panel);
+  close.onclick = () => { panel.hidden = true; shownPeak = ""; };
+  if (!found) { el("div", "no spectrum for this point", panel); return; }
+  // the same contour levels for both plots, set by the noise, so the two can be compared; + and - move them
+  const top = Math.max(...found.reference.values.flat());
+  const noise = found.reference.noise;
+  const first = () => 6 * noise / 1.45 ** contourSteps;
+  const buttons = el("span", null, panel);
+  buttons.className = "levels";
+  for (const [label, step, tip] of [["+", 1, "more contours: lower the lowest contour"], ["\u2212", -1, "fewer contours: raise the lowest contour"]]) {
+    const b = el("button", label, buttons);
+    b.type = "button"; b.title = tip;
+    b.disabled = step > 0 ? first() / 1.45 < 2 * noise : first() * 1.45 >= top;
+    b.onclick = () => { contourSteps += step; drawPeak(source, found); };
+  }
+  el("span", `contours from ${fmt(first() / noise)} x noise`, buttons);
+  const setting = source.lock ? `spin lock ${found.inv_tcp} Hz` : `1/tcp ${found.inv_tcp} /s`;
+  el("b", source.mixing ? `${source.set}   mixing time ${found.delay} s`
+    : `${source.set}   ${setting}   T ${found.delay} s`, panel);
+  const views = el("div", null, panel);
+  views.className = "views";
+  const levels = [];
+  for (let v = first(); v < top; v *= 1.45) levels.push(v);
+  const result = el("div", null, panel);  // what a click in the left plot measured
+  result.className = "repick";
+  for (const [title, view] of [["this point", found.plane], [source.mixing ? "reference" : "reference (T = 0)", found.reference]]) {
+    const box = el("div", null, views);
+    el("div", `${title}: ${view.file}, S/N ${fmt(view.snr)}`, box);
+    const pick = title === "this point" && !source.lock ? (x, y) => repick(source, x, y, result) : null;
+    contours(view, levels, box, pick);
+  }
+  if (!source.lock) result.textContent = "Click in the left plot to measure this point at another position.";
 }
 
 // measure a point's peak at the position clicked in its plane; "use this value" replaces it (input made from planes)
