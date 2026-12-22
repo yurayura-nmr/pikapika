@@ -158,7 +158,7 @@ residue in that plane only): the input is made again, with a comment line `# re-
 and fitted again. For an input file made with another program the new value is only shown for comparison.
 
 On the command line, the planes are listed in `list.in` as `MIXING cleanex_1.nv 0.0251` lines (a plane with 0 is the
-reference); `pikapika extract list.in -o pika.in` makes the input and `pikapika ui --spectra folder` shows the spectra.
+reference); `pikapika extract list.in -o pika.in` makes the input (and notes in its first line where the planes are) and `pikapika ui pika.in` opens it with the spectra, so that hovering a point shows its peak. `pikapika ui --spectra folder` names the spectra yourself.
 
 No peak list yet? `PEAKLIST auto` in `list.in` (or `PEAKLIST auto 5` for a lower threshold, in units of the noise) picks the
 first reference plane (T = 0) with a plain rule: positive points above sigma x noise that are the highest of their 3 x 3

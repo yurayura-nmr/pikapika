@@ -62,6 +62,7 @@ class Series:
     planes: list[Plane]
     noise: list[float] | None  # per plane, from empty boxes
     picked: tuple | None = None  # (picks, info, reference plane, x axis, y axis) when the peak list was picked, not given
+    listing: Path | None = None  # the list file it was read from
 
 
 def _box_sum(data, x, y, a: float, b: float, box: int) -> float | None:
@@ -174,7 +175,7 @@ def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False,
             if len(sums) < 5:
                 raise ValueError("at least 5 empty boxes inside the spectrum are needed to estimate the noise")
             noise.append(float(np.std(sums, ddof=1)))
-    return Series(field, box, planes, noise or None, picked)
+    return Series(field, box, planes, noise or None, picked, listing.resolve())
 
 
 def rates(series: Series) -> tuple[dict[str, list[tuple[float, float, float]]], dict[str, str]]:

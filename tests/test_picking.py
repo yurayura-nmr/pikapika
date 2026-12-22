@@ -165,3 +165,62 @@ def test_the_thinned_grid_keeps_weak_peaks_and_stays_small():
     assert values.shape[0] <= 160 and values.shape[1] <= 320
     assert values.max() == 7.0 and values.min() == -9.0
     assert thin["x_ppm"][0] > thin["x_ppm"][1]
+
+
+def test_extract_records_the_planes_and_ui_finds_them_again(tmp_path):
+    import json
+    import threading
+    import urllib.request
+
+    from pikapika.cli import recorded_spectra
+    from pikapika.server.ui import make_server
+
+    data = tmp_path / "data"
+    data.mkdir()
+    rows = _planes(data)
+    (data / "list.in").write_text("\n".join(["FIELD 70.0", "PEAKLIST auto 8", *rows]))
+    out = tmp_path / "work" / "pika.in"
+    out.parent.mkdir()
+    main(["extract", str(data / "list.in"), "-o", str(out)])
+    first = out.read_text().splitlines()[0]
+    assert first.startswith("# spectra: ") and "data" in first
+    assert recorded_spectra(out) == [(data / "list.in").resolve()]  # relative in the file, found again from anywhere
+    server = make_server(0, token="secret", spectra=recorded_spectra(out), start=(out.name, out.read_text()))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/api/start", headers={"X-Token": "secret"})
+        begun = json.loads(urllib.request.urlopen(request).read())
+        assert begun["name"] == "pika.in" and "SET ?001-HN" in begun["input"]
+        assert server.RequestHandlerClass.state.spectra.reference_file().name == "p0.nv"
+    finally:
+        server.shutdown()
+        server.server_close()
+    (tmp_path / "plain.in").write_text("FUNCTION CPMG_RICHARDS\n")
+    assert recorded_spectra(tmp_path / "plain.in") == []  # an input from elsewhere names no planes
+
+
+def test_uploaded_planes_outlive_a_new_upload_and_a_missing_spectrum_is_explained(tmp_path):
+    from pikapika.io.inputfile import parse_input
+    from pikapika.server.ui import State, _peak
+
+    state = State("t")
+    rows = _planes(tmp_path)
+    for f in sorted(tmp_path.glob("p*.nv")):
+        state.upload("0", f.name, f.read_bytes(), first=f.name == "p0.nv")
+    state.upload("0", "list.in", "\n".join(["PEAKLIST auto 8", *rows]).encode(), first=False)
+    made = state.extract(False)
+    spectra = state.spectra
+    state.upload("0", "p0.nv", (tmp_path / "p0.nv").read_bytes(), first=True)  # a new upload replaces the old folder ...
+    assert all(p.file.is_file() for p in spectra.groups[0][0])  # ... but the planes in use stay
+    state.doc = parse_input(made["input"].encode())
+    state.spectra = spectra
+    point = state.doc.sets["?001-HN"][0]
+    found = _peak(state, {"set": "?001-HN", "inv_tcp": str(point.inv_tcp), "y": str(point.y)})
+    assert found["plane"]["file"].startswith("p")
+    assert "differ" in spectra.why_not("?001-HN", 100.0, 99.0, [(100.0, 99.0)])
+    assert "no peak called" in spectra.why_not("5-HN", 100.0, 1.0)
+    with pytest.raises(ValueError, match="not in the fitted input"):
+        _peak(state, {"set": "?001-HN", "inv_tcp": "100", "y": "99.0"})
+    state.spectra = None
+    with pytest.raises(ValueError, match="no spectra are loaded"):
+        _peak(state, {"set": "?001-HN", "inv_tcp": "100", "y": "99.0"})

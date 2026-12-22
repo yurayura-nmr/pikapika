@@ -34,8 +34,9 @@ class Server(ThreadingHTTPServer):
 class State:
     """One fit at a time; the last one stays available."""
 
-    def __init__(self, token: str, spectra=None):
+    def __init__(self, token: str, spectra=None, start=None):
         self.token = token
+        self.start_input = start  # (name, text) of an input file given on the command line, opened by the page
         self.spectra = spectra  # given on the command line only: the page cannot name folders
         self.lock = threading.Lock()
         self.status, self.message, self.name = "idle", "", ""
@@ -201,16 +202,28 @@ def _download(state: State, kind: str, ylim: tuple[float, float] | None = None,
 
 
 def _peak(state: State, query: dict):
+    """The peak behind a data point; a ValueError says in words why there is none."""
     name, nu, y = query.get("set", ""), float(query.get("inv_tcp", "nan")), float(query.get("y", "nan"))
     points = state.doc.sets.get(name, [])
-    if state.doc.function == "CLEANEX":  # by residue and mixing time
+    if state.spectra is None:
+        raise ValueError("no spectra are loaded for this input: open it with `pikapika ui pika.in` (made by extract), "
+                         "name the folder with --spectra, or choose the planes in step 3")
+    mixing = state.doc.function == "CLEANEX"  # by residue and mixing time
+    if mixing:
         this = next((p for p in points if abs(p.columns[0] - nu) < 1e-9 and abs(p.y - y) < 1e-9), None)
-        return None if this is None or state.spectra is None else state.spectra.peak(name, nu, y, mixing=True)
-    this = next((p for p in points if abs(p.inv_tcp - nu) < 1e-6 and abs(p.y - y) < 1e-9), None)
-    if this is None or state.spectra is None:
-        return None
-    series = [(p.inv_tcp, p.y) for p in points if p.field_ratio == this.field_ratio]
-    return state.spectra.peak(name, this.inv_tcp, this.y, series)
+    else:
+        this = next((p for p in points if abs(p.inv_tcp - nu) < 1e-6 and abs(p.y - y) < 1e-9), None)
+    if this is None:
+        raise ValueError("this point is not in the fitted input")
+    series = () if mixing else [(p.inv_tcp, p.y) for p in points if p.field_ratio == this.field_ratio]
+    try:
+        found = (state.spectra.peak(name, nu, y, mixing=True) if mixing
+                 else state.spectra.peak(name, this.inv_tcp, this.y, series))
+    except FileNotFoundError as exc:
+        raise ValueError(f"the plane file {Path(exc.filename).name} is not there any more: load the planes again") from None
+    if found is None:
+        raise ValueError(state.spectra.why_not(name, nu if mixing else this.inv_tcp, y if mixing else this.y, series, mixing))
+    return found
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -254,6 +267,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/api/status":
                 return self._json(state.report())
+            if url.path == "/api/start":
+                name, text = state.start_input or ("", "")
+                return self._json({"name": name, "input": text})
             if url.path == "/api/picks":
                 if query.get("download") == "1":
                     body, name = state.picks_file(float(query.get("sigma", "8")))
@@ -262,8 +278,7 @@ class Handler(BaseHTTPRequestHandler):
             if state.result is None:
                 return self._json({"error": "no result yet"}, 404)
             if url.path == "/api/peak":
-                found = _peak(state, query)
-                return self._json(found) if found else self._json({"error": "no spectrum for this point"}, 404)
+                return self._json(_peak(state, query))
             if url.path == "/api/result":
                 return self._json(api.summary(state.doc, state.result))
             if url.path == "/api/set":
@@ -352,12 +367,12 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"started": True})
 
 
-def make_server(port: int = 8765, token: str | None = None, spectra=()) -> ThreadingHTTPServer:
+def make_server(port: int = 8765, token: str | None = None, spectra=(), start=None) -> ThreadingHTTPServer:
     if spectra:
         from ..spectra import Spectra
 
         spectra = Spectra(spectra)
-    state = State(token or secrets.token_urlsafe(24), spectra or None)
+    state = State(token or secrets.token_urlsafe(24), spectra or None, start)
     handler = type("BoundHandler", (Handler,), {"state": state})
     try:
         return Server(("127.0.0.1", port), handler)
@@ -365,8 +380,8 @@ def make_server(port: int = 8765, token: str | None = None, spectra=()) -> Threa
         return Server(("127.0.0.1", 0), handler)
 
 
-def serve(port: int = 8765, open_browser: bool = True, spectra=()) -> None:
-    server = make_server(port, spectra=spectra)
+def serve(port: int = 8765, open_browser: bool = True, spectra=(), start=None) -> None:
+    server = make_server(port, spectra=spectra, start=start)
     url = f"http://127.0.0.1:{server.server_address[1]}/#{server.RequestHandlerClass.state.token}"
     print(f"pikapika is at {url}\nCtrl+C to stop.", flush=True)
     if open_browser:

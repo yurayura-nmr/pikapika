@@ -51,6 +51,7 @@ class Uploads:
             raise ValueError(f"the list file names {Path(exc.filename).name}, which was not among the chosen files") from None
         spectra = Spectra([])
         spectra.groups = [(series.planes, series.box)]
+        spectra.keep = self.folder  # the planes stay on disk as long as the spectra are used
         return spectra
 
     def extract(self, shared: bool = False, repicked: dict | None = None) -> tuple[str, dict, Spectra]:
@@ -72,4 +73,5 @@ class Uploads:
             text = first + "\n" + notes + rest
         spectra = Spectra([])
         spectra.groups = [(s.planes, s.box) for s in series]
+        spectra.keep = self.folder  # the planes stay on disk as long as the spectra are used
         return text, report, spectra
