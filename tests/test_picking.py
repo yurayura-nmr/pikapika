@@ -80,3 +80,40 @@ def test_command_writes_a_list_that_extract_reads_back(tmp_path, capsys):
 def test_noise_is_robust_to_peaks(tmp_path):
     data = _plane(tmp_path / "ref.nv", PEAKS)
     assert noise_of(data) == pytest.approx(10.0, rel=0.1)
+
+
+def _planes(folder, heights=(1000.0, 400.0, 410.0, 700.0)):
+    """Reference plane and three more, one peak each at the same place, on noise; a list file with PEAKLIST auto."""
+    rows = []
+    for k, (height, delay, nu) in enumerate(zip(heights, (0, 0.03, 0.03, 0.03), (0, 100, 100, 200), strict=True)):
+        _plane(folder / f"p{k}.nv", [(8, 12, height)], seed=k)
+        rows.append(f"SPECTRUM p{k}.nv {delay} {nu}")
+    return rows
+
+
+def test_extract_with_an_automatic_peak_list(tmp_path, capsys):
+    from pikapika.io.inputfile import read_input
+
+    rows = _planes(tmp_path)
+    (tmp_path / "list.in").write_text("\n".join(["FIELD 70.0", "PEAKLIST auto 8", *rows]))
+    out = tmp_path / "pika.in"
+    main(["extract", str(tmp_path / "list.in"), "-o", str(out)])
+    text = capsys.readouterr().out
+    assert "1 residues" in text and "unassigned" in text
+    assert list(read_input(out).sets) == ["?001-HN"]
+    kept = tmp_path / "pika_p0_picked.xpk"  # the picks are kept for a look
+    assert [p[0] for p in read_xpk(kept)] == ["?001.HN"]
+    rates = [p.y for p in read_input(out).sets["?001-HN"]]
+    assert rates == pytest.approx([-np.log(v / 1000) / 0.03 for v in (405, 405, 700)], rel=0.1)
+
+
+def test_automatic_list_needs_a_reference_plane_and_a_peak(tmp_path):
+    from pikapika.extract import load
+
+    rows = _planes(tmp_path)
+    (tmp_path / "none.in").write_text("\n".join(["PEAKLIST auto", *rows[1:]]))
+    with pytest.raises(ValueError, match="reference plane"):
+        load(tmp_path / "none.in")
+    (tmp_path / "high.in").write_text("\n".join(["PEAKLIST auto 1000", *rows]))
+    with pytest.raises(ValueError, match="lower sigma"):
+        load(tmp_path / "high.in")
