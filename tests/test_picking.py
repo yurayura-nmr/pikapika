@@ -117,3 +117,51 @@ def test_automatic_list_needs_a_reference_plane_and_a_peak(tmp_path):
     (tmp_path / "high.in").write_text("\n".join(["PEAKLIST auto 1000", *rows]))
     with pytest.raises(ValueError, match="lower sigma"):
         load(tmp_path / "high.in")
+
+
+def test_the_page_can_ask_for_the_picks_of_the_reference_plane(tmp_path):
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+
+    from pikapika.server.ui import make_server
+
+    rows = _planes(tmp_path)
+    (tmp_path / "list.in").write_text("\n".join(["FIELD 70.0", "PEAKLIST auto 8", *rows]))
+    server = make_server(0, token="secret", spectra=[tmp_path])
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def get(path):
+        request = urllib.request.Request(base + path, headers={"X-Token": "secret"})
+        with urllib.request.urlopen(request) as reply:
+            return reply.read()
+
+    try:
+        found = json.loads(get("/api/picks?sigma=8"))
+        assert found["file"] == "p0.nv" and found["peaks"] == 1 and found["picks"][0]["name"] == "?001"
+        rows_, cols_ = len(found["values"]), len(found["values"][0])
+        assert rows_ <= 160 and cols_ <= 320 and max(max(r) for r in found["values"]) > 900  # the peak survives thinning
+        assert get("/api/picks?sigma=8&download=1").startswith(b"label dataset")
+        with pytest.raises(urllib.error.HTTPError) as error:
+            get("/api/picks?sigma=0")
+        assert error.value.code == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_thinned_grid_keeps_weak_peaks_and_stays_small():
+    from pikapika.picking import grid
+    from pikapika.spectra import Axis
+
+    data = np.zeros((1000, 2000))
+    data[501, 1003] = 7.0
+    data[10, 10] = -9.0
+    axis_x, axis_y = Axis(2000, 4, 700.0, 7000.0, 0.0, 12.0), Axis(1000, 4, 70.0, 2400.0, 0.0, 130.0)
+    thin = grid(data, axis_x, axis_y)
+    values = np.array(thin["values"])
+    assert values.shape[0] <= 160 and values.shape[1] <= 320
+    assert values.max() == 7.0 and values.min() == -9.0
+    assert thin["x_ppm"][0] > thin["x_ppm"][1]

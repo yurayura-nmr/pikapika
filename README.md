@@ -165,6 +165,9 @@ first reference plane (T = 0) with a plain rule: positive points above sigma x n
 neighbours. The peaks are unassigned, named `?001`, `?002`, ... from the strongest, and kept next to the input file
 (`pika_<plane>_picked.xpk`) so that you can look at them and correct them. This is a rough first check, not a replacement
 for a peak list you have looked at. `pikapika pick plane.nv -o peaks.xpk` writes such a list on its own.
+In the web page (step 3), leave the peak list empty and choose the planes: "Show the picks in the reference plane" draws the
+reference plane with a + on every pick (the threshold can be changed, the list can be downloaded), and "Measure peaks
+and make an input" then uses these picks.
 The page can also read such a file ("CPMG with two fields, noise boxes, or a ready list.in?").
 
 ## Agent tools (MCP)

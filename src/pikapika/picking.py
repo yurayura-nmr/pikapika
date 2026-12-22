@@ -71,12 +71,35 @@ def pick_file(plane: Path, sigma: float = 8.0) -> tuple[list[Pick], dict, Axis, 
     return picks, info, x, y
 
 
-def write_xpk(path: Path, picks: list[Pick], plane: Path, x: Axis, y: Axis) -> None:
+def xpk_text(picks: list[Pick], plane_name: str, x: Axis, y: Axis) -> str:
     """An NMRView peak list that extract reads: labels "?001.HN" and "?001.N" (see the module text), plane x = 1H."""
     head = ("label dataset sw sf\nHN 15N\n"
-            f"{Path(plane).name}\n{x.sw:.3f} {y.sw:.3f}\n{x.sf:.4f} {y.sf:.4f}\n"
+            f"{plane_name}\n{x.sw:.3f} {y.sw:.3f}\n{x.sf:.4f} {y.sf:.4f}\n"
             " HN.L  HN.P  HN.W  HN.B  HN.E  HN.J  HN.U  15N.L  15N.P  15N.W  15N.B  15N.E  15N.J  15N.U  vol  int  stat  comment  flag0\n")
     rows = "".join(
         f"{i}  {{{p.name}.HN}}  {p.x_ppm:.4f}  0.05  0.05  ++  0.0  {{}}  {{{p.name}.N}}  {p.y_ppm:.4f}  0.5  0.5  ?  0.0  {{?}}  "
         f"{p.height:.6g} {p.height:.6g} 0 {{?}} 0\n" for i, p in enumerate(picks))
-    Path(path).write_text(head + rows, encoding="utf-8")
+    return head + rows
+
+
+def write_xpk(path: Path, picks: list[Pick], plane: Path, x: Axis, y: Axis) -> None:
+    Path(path).write_text(xpk_text(picks, Path(plane).name, x, y), encoding="utf-8")
+
+
+def grid(data: np.ndarray, x: Axis, y: Axis, rows: int = 160, cols: int = 320) -> dict:
+    """The plane thinned to at most rows x cols for drawing contours: each cell keeps the highest (and lowest) value
+    of the points it covers, so weak peaks do not disappear. ppm limits are those of the first and last cell centre."""
+    fy, fx = -(-data.shape[0] // rows), -(-data.shape[1] // cols)
+    ny, nx = -(-data.shape[0] // fy), -(-data.shape[1] // fx)
+    padded = np.full((ny * fy, nx * fx), np.nan)
+    padded[:data.shape[0], :data.shape[1]] = data
+    cells = padded.reshape(ny, fy, nx, fx)
+    high, low = np.nanmax(cells, axis=(1, 3)), np.nanmin(cells, axis=(1, 3))
+    values = np.where(np.abs(high) >= np.abs(low), high, low)
+
+    def centre(n: int, f: int, size: int) -> float:  # point index of a cell's centre
+        return min(n * f + (f - 1) / 2, size - 1)
+
+    return {"values": np.round(values, 3).tolist(),
+            "x_ppm": [float(x.ppm(centre(0, fx, x.size))), float(x.ppm(centre(nx - 1, fx, x.size)))],
+            "y_ppm": [float(y.ppm(centre(0, fy, y.size))), float(y.ppm(centre(ny - 1, fy, y.size)))]}
