@@ -140,7 +140,7 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
       <option value="cpmg">CPMG (relaxation delay and 1/t<sub>cp</sub>)</option>
     </select></label>
     <label title="The NMRView planes (.nv), one per mixing time or delay, including the reference. Select all of them together.">Planes (.nv), all at once<input type="file" id="plane-files" multiple accept=".nv"></label>
-    <label title="Peaks picked in a reference spectrum, saved as an NMRView peak list. The labels should be the residue name (4-HN) or just the number (4), as in your input file.">Peak list (.xpk)<input type="file" id="plane-peaks" accept=".xpk"></label>
+    <label title="Peaks picked in a reference spectrum, saved as an NMRView peak list. The labels should be the residue name (4-HN) or just the number (4), as in your input file. Without a peak list, pika&sup2; picks the reference plane itself (rough, unassigned: ?001, ?002, ...).">Peak list (.xpk, optional)<input type="file" id="plane-peaks" accept=".xpk"></label>
     <label title="The intensity is the sum over a box around each peak. 1 means 3 x 3 points, 2 means 5 x 5. Use 0 for the height of the central point only.">Box half width (points)<input type="number" id="plane-box" value="1" min="0" max="20"></label>
   </div>
   <details id="plane-paste-box">
@@ -165,6 +165,16 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
     <p>CLEANEX-PM: I / I0 with I0 the mean of the reference planes (mixing time 0); the errors come from planes
       recorded twice. CPMG: R<sub>2,eff</sub> from the delay series. To use intensities from another program (for example
       PINT), load that input file in step 1 and use the button above instead.</p>
+  </div>
+  <div class="choice" id="pickview-box">
+    <b>Check the peaks pika&sup2; would pick</b> (rough first check, for when there is no peak list yet)
+    <div class="row">
+      <label title="Threshold in units of the noise. Lower finds weaker peaks and more noise.">Threshold (x noise)<input type="number" id="pick-sigma" value="8" min="1" max="1000" step="0.5"></label>
+      <button type="button" id="pick-show" title="Picks the reference plane (T = 0, or mixing time 0) with a plain rule: positive points above the threshold that are the highest of their 3 x 3 neighbours. The peaks are not assigned and are named ?001, ?002, ... from the strongest.">Show the picks in the reference plane</button>
+      <button type="button" id="pick-save" disabled title="An NMRView peak list of these picks, with the names ?001, ?002, ... that you can rename.">Download this peak list (.xpk)</button>
+    </div>
+    <div id="pick-msg" role="status"></div>
+    <div id="pick-plot"></div>
   </div>
   <div id="plane-msg" role="status"></div>
   <details>
@@ -213,6 +223,7 @@ const token = location.hash.slice(1);
 window.addEventListener("hashchange", () => location.reload());
 const COLORS = ["var(--s1)", "var(--s2)", "var(--s3)"];
 let summary = null, selected = null, sortKey = null, sortDown = false, hasSpectra = false, shownPeak = "";
+let pickReady = false;  // the planes of step 3 are with the server (for the picks), no input made from them yet
 let contourSteps = 0;  // the lowest contour is 6 x noise, divided by 1.45 once per step (+ lowers it, - raises it)
 const peaks = new Map();
 
@@ -670,6 +681,7 @@ $("to-spectra").onclick = () => {
 };
 planeTable();
 $("plane-files").onchange = () => {
+  pickReady = false;
   planeRows = [...$("plane-files").files].sort(natural).map(file => ({ file, a: "", b: "" }));
   planeTable();
 };
@@ -697,12 +709,12 @@ $("plane-fill").onclick = () => {
   planeTable();
 };
 
-// the list file as text, or an error that says what is missing
+// the list file as text, or an error that says what is missing; without a peak list the reference plane is picked
 function planeListing() {
   const cpmg = planeKind() === "cpmg", peakFile = $("plane-peaks").files[0];
-  if (!peakFile) throw new Error("Choose the peak list (.xpk) first.");
   if (!planeRows.length) throw new Error("Choose the planes (.nv) first.");
-  const lines = [`BOXSIZE ${Number($("plane-box").value) || 0}`, `PEAKLIST ${peakFile.name}`];
+  const lines = [`BOXSIZE ${Number($("plane-box").value) || 0}`,
+    peakFile ? `PEAKLIST ${peakFile.name}` : `PEAKLIST auto ${Number($("pick-sigma").value) || 8}`];
   for (const row of planeRows) {
     const a = Number(row.a), b = Number(row.b);
     if (row.a === "" || isNaN(a) || (cpmg && (row.b === "" || isNaN(b))))
@@ -714,7 +726,7 @@ function planeListing() {
 }
 async function planeUpload() {
   const text = planeListing();
-  const files = [...planeRows.map(r => r.file), $("plane-peaks").files[0], new File([text], "list.in")];
+  const files = [...planeRows.map(r => r.file), ...$("plane-peaks").files, new File([text], "list.in")];
   for (const [i, file] of files.entries()) {
     $("plane-msg").textContent = `Reading file ${i + 1} of ${files.length} ...`;
     await api("/api/upload?" + new URLSearchParams({ group: "0", name: file.name, first: i ? "0" : "1" }),
@@ -1141,6 +1153,56 @@ function drawPeak(source, found) {
   if (!source.lock) result.textContent = "Click in the left plot to measure this point at another position.";
 }
 
+// the reference plane with the peaks the picker finds: contours from the threshold, one + per pick
+async function showPicks() {
+  const sigma = Number($("pick-sigma").value) || 8;
+  $("pick-msg").textContent = "Picking ...";
+  try {
+    if (!hasSpectra && !pickReady) {  // the planes chosen in this step are sent once
+      await planeUpload();
+      pickReady = true;
+    }
+    const found = await getJSON("/api/picks?sigma=" + sigma);
+    const W = 640, H = 420, left = 40, bottom = 20, rows = found.values.length, cols = found.values[0].length;
+    const px = c => left + c / Math.max(cols - 1, 1) * (W - left - 4), py = r => 4 + r / Math.max(rows - 1, 1) * (H - bottom - 4);
+    const box = $("pick-plot");
+    box.replaceChildren();
+    const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "reference plane with the picked peaks" }, box);
+    root.style.width = "100%"; root.style.maxWidth = "760px";
+    svg("rect", { x: left, y: 4, width: W - left - 4, height: H - bottom - 4, fill: "none", stroke: "var(--grid)" }, root);
+    const top = Math.max(...found.values.flat());
+    for (let v = found.threshold; v < top; v *= 1.45) {
+      const d = contourPath(found.values, 1, v, px, py);
+      if (d) svg("path", { d, fill: "none", stroke: "var(--s1)", "stroke-width": 0.8 }, root);
+    }
+    const [x0, x1] = found.x_ppm, [y0, y1] = found.y_ppm;
+    for (const p of found.picks) {
+      const c = (p.x - x0) / (x1 - x0) * (cols - 1), r = (p.y - y0) / (y1 - y0) * (rows - 1);
+      const mark = svg("path", { d: `M${px(c) - 4},${py(r)}H${px(c) + 4}M${px(c)},${py(r) - 4}V${py(r) + 4}`, stroke: "var(--s2)",
+        "stroke-width": 1.4 }, root);
+      svg("title", {}, mark).textContent = `${p.name}: 1H ${p.x.toFixed(3)}, 15N ${p.y.toFixed(2)} ppm, height ${fmt(p.height)}`;
+    }
+    const label = (text, x, y, anchor) => svg("text", { x, y, "text-anchor": anchor, "font-size": 10 }, root).textContent = text;
+    label(x0.toFixed(2), left, H - 6, "start"); label("1H ppm", (left + W) / 2, H - 6, "middle"); label(x1.toFixed(2), W - 4, H - 6, "end");
+    label(y0.toFixed(1), left - 4, 14, "end"); label("15N", left - 4, H / 2, "end"); label(y1.toFixed(1), left - 4, H - bottom, "end");
+    $("pick-msg").textContent = `${found.file}: ${found.peaks} peaks above ${fmt(found.threshold)} (${fmt(found.sigma)} x noise ${fmt(found.noise)}). `
+      + "They are unassigned and rough; look at them before using them. Hover a + for its name and position.";
+    $("pick-save").disabled = false;
+  } catch (error) {
+    $("pick-msg").textContent = error.message;
+  }
+}
+$("pick-show").onclick = showPicks;
+$("plane-peaks").addEventListener("change", () => { pickReady = false; });
+$("pick-save").onclick = async () => {
+  const response = await api("/api/picks?download=1&sigma=" + (Number($("pick-sigma").value) || 8));
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = "picked.xpk";
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+
 // measure a point's peak at the position clicked in its plane; "use this value" replaces it (input made from planes)
 async function repick(source, x, y, out) {
   const query = new URLSearchParams({ set: source.set, inv_tcp: source.inv_tcp, y: source.y, x_ppm: x, y_ppm: y, apply: "0" });
@@ -1173,6 +1235,27 @@ async function repick(source, x, y, out) {
   }
 }
 
+// the line segments of one contour level (marching squares); px, py turn a column and a row into drawing coordinates
+function contourPath(values, sign, level, px, py) {
+  const rows = values.length, cols = values[0].length;
+  let d = "";
+  for (let r = 0; r + 1 < rows; r++) for (let c = 0; c + 1 < cols; c++) {
+    const corner = [[c, r], [c + 1, r], [c + 1, r + 1], [c, r + 1]];
+    const value = corner.map(([x, y]) => sign * values[y][x] - level);
+    const cuts = [];
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      if ((value[i] > 0) !== (value[j] > 0)) {
+        const t = value[i] / (value[i] - value[j]);
+        cuts.push([px(corner[i][0] + t * (corner[j][0] - corner[i][0])),
+          py(corner[i][1] + t * (corner[j][1] - corner[i][1]))]);
+      }
+    }
+    for (let i = 0; i + 1 < cuts.length; i += 2) d += `M${cuts[i]}L${cuts[i + 1]}`;
+  }
+  return d;
+}
+
 function contours(view, levels, parent, pick = null) {
   const rows = view.values.length, cols = view.values[0].length, W = 240, H = 200;
   const left = 30, bottom = 16;
@@ -1181,21 +1264,7 @@ function contours(view, levels, parent, pick = null) {
   svg("rect", { x: left, y: 2, width: W - left - 2, height: H - bottom - 2, fill: "none", stroke: "var(--grid)" }, root);
   for (const sign of [1, -1]) {
     for (const level of levels) {
-      let d = "";
-      for (let r = 0; r + 1 < rows; r++) for (let c = 0; c + 1 < cols; c++) {
-        const corner = [[c, r], [c + 1, r], [c + 1, r + 1], [c, r + 1]];
-        const value = corner.map(([x, y]) => sign * view.values[y][x] - level);
-        const cuts = [];
-        for (let i = 0; i < 4; i++) {
-          const j = (i + 1) % 4;
-          if ((value[i] > 0) !== (value[j] > 0)) {
-            const t = value[i] / (value[i] - value[j]);
-            cuts.push([px(corner[i][0] + t * (corner[j][0] - corner[i][0])),
-              py(corner[i][1] + t * (corner[j][1] - corner[i][1]))]);
-          }
-        }
-        for (let i = 0; i + 1 < cuts.length; i += 2) d += `M${cuts[i]}L${cuts[i + 1]}`;
-      }
+      const d = contourPath(view.values, sign, level, px, py);
       if (d) svg("path", { d, fill: "none", stroke: sign > 0 ? "var(--s1)" : "var(--s2)", "stroke-width": 1 }, root);
     }
   }

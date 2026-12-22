@@ -101,6 +101,11 @@ class Spectra:
             series = load(listing)
             self.groups.append((series.planes, series.box))
 
+    def reference_file(self) -> Path | None:
+        """The first reference plane (T = 0, or mixing time 0) of the first field."""
+        planes = self.groups[0][0] if self.groups else []
+        return next((p.file for p in planes if p.delay == 0), None)
+
     def find(self, set_name: str, inv_tcp: float, value: float, series=()):
         """(plane, reference plane, box half width) whose intensities give this R2eff, or None.
 

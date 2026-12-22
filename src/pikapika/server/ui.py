@@ -87,6 +87,39 @@ class State:
             text, report, self.spectra = self.uploads.extract(self.shared, self.repicked)
         return {**found, "input": text, **report}
 
+    def _reference(self):
+        """The reference plane: of the spectra in use, else of the planes the page has sent."""
+        with self.lock:
+            spectra = self.spectra
+            if spectra is None and self.uploads is not None:
+                spectra = self.uploads.attach()
+            reference = spectra.reference_file() if spectra is not None else None
+        if reference is None:
+            raise ValueError("no reference plane is loaded: choose the planes in step 3 first")
+        return reference
+
+    def picks(self, sigma: float) -> dict:
+        """The reference plane thinned for drawing, with the peaks the picker finds in it."""
+        from ..picking import grid, pick
+        from ..spectra import read_nv
+
+        reference = self._reference()
+        if not 1 <= sigma <= 1000:
+            raise ValueError("sigma must be between 1 and 1000")
+        data, x, y = read_nv(reference)
+        found, info = pick(data, x, y, sigma)
+        return {"file": reference.name, **info, **grid(data, x, y),
+                "picks": [{"name": p.name, "x": p.x_ppm, "y": p.y_ppm, "height": p.height} for p in found]}
+
+    def picks_file(self, sigma: float) -> tuple[bytes, str]:
+        from ..picking import pick, xpk_text
+        from ..spectra import read_nv
+
+        reference = self._reference()
+        data, x, y = read_nv(reference)
+        found, _ = pick(data, x, y, sigma)
+        return xpk_text(found, reference.name, x, y).encode(), f"{reference.stem}_picked.xpk"
+
     def attach(self, set_names) -> dict:
         """Use the uploaded planes for the hover display of the input that is being fitted."""
         with self.lock:
@@ -221,6 +254,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/api/status":
                 return self._json(state.report())
+            if url.path == "/api/picks":
+                if query.get("download") == "1":
+                    body, name = state.picks_file(float(query.get("sigma", "8")))
+                    return self._send(body, "application/octet-stream", name=name)
+                return self._json(state.picks(float(query.get("sigma", "8"))))
             if state.result is None:
                 return self._json({"error": "no result yet"}, 404)
             if url.path == "/api/peak":
