@@ -56,6 +56,11 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--shared", action="store_true", help="one kex (and pa*pb) for all residues")
     e.add_argument("--temperature", type=float, default=298.0, help="K, written to the file")
     e.add_argument("--overwrite", action="store_true", help="replace the output file if it exists")
+    k = sub.add_parser("pick", help="rough first peak list from a reference plane (unassigned peaks ?001, ?002, ...)")
+    k.add_argument("plane", type=Path, help="2D NMRView plane (.nv), for example the reference plane (T = 0)")
+    k.add_argument("-o", "--output", type=Path, required=True, help="the peak list (.xpk) to write")
+    k.add_argument("--sigma", type=float, default=8.0, help="threshold in units of the noise (default 8)")
+    k.add_argument("--overwrite", action="store_true", help="replace the output file if it exists")
     u = sub.add_parser("ui", help="open the web page for fitting (this machine only)")
     u.add_argument("--port", type=int, default=8765)
     u.add_argument("--no-browser", action="store_true")
@@ -66,6 +71,9 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     if args.command == "extract":
         _extract(args)
+        return
+    if args.command == "pick":
+        _pick(args)
         return
     if args.version:
         from . import __version__
@@ -129,6 +137,20 @@ def main(argv: list[str] | None = None) -> None:
         if res.function != doc.function or missing:
             p.error(f"{args.result.name} is not a result for {args.input.name}")
         _plot(doc, res, args.output, "publication" if args.publication else "analysis", args.ylim)
+
+
+def _pick(args) -> None:
+    from .picking import pick_file, write_xpk
+
+    if args.output.exists() and not args.overwrite:
+        raise SystemExit(f"{args.output} exists; use --overwrite to replace it")
+    try:
+        picks, info, x, y = pick_file(args.plane, args.sigma)
+    except ValueError as error:
+        raise SystemExit(f"pick: {error}") from None
+    write_xpk(args.output, picks, args.plane, x, y)
+    print(f"{len(picks)} peaks above {info['threshold']:.4g} ({args.sigma:g} x noise {info['noise']:.4g}) -> {args.output}")
+    print("These are unassigned (?001 ...) and rough: look at them in the plane before fitting.")
 
 
 def _plot(doc, res, path: Path, style: str = "analysis", ylim=None) -> None:

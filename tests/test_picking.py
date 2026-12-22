@@ -1,0 +1,82 @@
+import numpy as np
+import pytest
+from test_spectra import _nv
+
+from pikapika.cli import main
+from pikapika.extract import read_xpk
+from pikapika.picking import noise_of, pick, pick_file
+from pikapika.spectra import read_nv
+
+
+def _plane(path, peaks, seed=0, noise=10.0, shape=(32, 64)):
+    """Gaussian peaks (row, col, height) on noise."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:shape[0], 0:shape[1]]
+    data = rng.normal(0, noise, shape)
+    for r, c, h in peaks:
+        data = data + h * np.exp(-((xx - c) ** 2 + (yy - r) ** 2) / 4.0)
+    _nv(path, data.astype("f4"), block=(8, 4))
+    return data
+
+
+PEAKS = [(8, 12, 1000.0), (20, 30, 500.0), (14, 50, 300.0)]
+
+
+def test_finds_the_peaks_strongest_first_and_not_the_noise(tmp_path):
+    _plane(tmp_path / "ref.nv", PEAKS)
+    picks, info, x, y = pick_file(tmp_path / "ref.nv", sigma=8)
+    assert [p.name for p in picks] == ["?001", "?002", "?003"]
+    for found, (r, c, h) in zip(picks, PEAKS, strict=True):
+        assert found.x_ppm == pytest.approx(float(x.ppm(c)), abs=0.5 * x.sw / (x.size * x.sf) * 2)
+        assert found.y_ppm == pytest.approx(float(y.ppm(r)), abs=y.sw / (y.size * y.sf) * 1.0)
+        assert found.height == pytest.approx(h, rel=0.1)
+    assert info["peaks"] == 3 and info["threshold"] == pytest.approx(8 * info["noise"])
+
+
+def test_lower_threshold_picks_more_and_negative_peaks_are_ignored(tmp_path):
+    _plane(tmp_path / "ref.nv", PEAKS + [(26, 5, -900.0)])
+    data, x, y = read_nv(tmp_path / "ref.nv")
+    strict, _ = pick(data, x, y, sigma=8)
+    assert len(strict) == 3  # the negative one is not picked
+    loose, _ = pick(data, x, y, sigma=2)
+    assert len(loose) > len(strict)
+
+
+def test_position_is_refined_between_points(tmp_path):
+    shape = (32, 64)
+    yy, xx = np.mgrid[0:shape[0], 0:shape[1]]
+    data = 1000 * np.exp(-((xx - 12.3) ** 2 + (yy - 8.0) ** 2) / 4.0) + np.random.default_rng(1).normal(0, 1, shape)
+    _nv(tmp_path / "ref.nv", data.astype("f4"), block=(8, 4))
+    (found,), _, x, _ = pick_file(tmp_path / "ref.nv", 8)
+    assert found.x_ppm == pytest.approx(float(x.ppm(12.3)), abs=0.1 * x.sw / (x.size * x.sf))
+
+
+def test_a_flat_top_is_one_peak_and_a_constant_plane_is_refused():
+    from pikapika.spectra import Axis
+
+    axis = Axis(8, 4, 700.0, 3500.0, 4.0, 8.0)
+    flat = np.zeros((8, 8))
+    flat[3:5, 3:5] = 100.0
+    flat += np.random.default_rng(0).normal(0, 0.1, flat.shape)
+    flat[3:5, 3:5] = 100.0
+    assert len(pick(flat, axis, axis, 8)[0]) == 1
+    with pytest.raises(ValueError, match="no noise"):
+        pick(np.ones((8, 8)), axis, axis)
+
+
+def test_command_writes_a_list_that_extract_reads_back(tmp_path, capsys):
+    _plane(tmp_path / "ref.nv", PEAKS)
+    out = tmp_path / "peaks.xpk"
+    main(["pick", str(tmp_path / "ref.nv"), "-o", str(out)])
+    assert "3 peaks" in capsys.readouterr().out
+    peaks = read_xpk(out)
+    assert [p[0] for p in peaks] == ["?001.HN", "?002.HN", "?003.HN"]
+    assert set(peaks[0][1]) == {"HN", "15N"}
+    with pytest.raises(SystemExit, match="exists"):
+        main(["pick", str(tmp_path / "ref.nv"), "-o", str(out)])
+    main(["pick", str(tmp_path / "ref.nv"), "-o", str(out), "--overwrite", "--sigma", "20"])
+
+
+def test_noise_is_robust_to_peaks(tmp_path):
+    data = _plane(tmp_path / "ref.nv", PEAKS)
+    assert noise_of(data) == pytest.approx(10.0, rel=0.1)
