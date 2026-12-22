@@ -8,12 +8,21 @@ def _extract(args) -> None:
     if args.output.exists() and not args.overwrite:
         raise SystemExit(f"{args.output} exists; choose another name or add --overwrite")
     try:
-        text, report = write_input([load(f, args.noise) for f in args.listing], args.model.upper(), args.shared,
-                                   args.temperature)
+        series = [load(f, args.noise) for f in args.listing]
+        text, report = write_input(series, args.model.upper(), args.shared, args.temperature)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"extract: {exc}") from None
     args.output.write_text(text, newline="\n")
     print(f"{args.output}: {report['residues']} residues")
+    for s in series:
+        if s.picked:  # keep what was picked, so it can be looked at and corrected
+            from .picking import write_xpk
+
+            picks, info, reference, px, py = s.picked
+            kept = args.output.with_name(args.output.stem + f"_{reference.stem}_picked.xpk")
+            write_xpk(kept, picks, reference, px, py)
+            print(f"  peaks picked in {reference.name}: {len(picks)} above {info['threshold']:.4g} "
+                  f"({info['sigma']:g} x noise); unassigned (?001 ...), rough, written to {kept.name}")
     for f in report["fields"]:
         print(f"  field {f['field']:g} MHz: {f['residues']} residues, errors from {f['error_from']}")
         for name, reason in f["left_out"].items():

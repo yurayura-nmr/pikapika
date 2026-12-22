@@ -159,6 +159,12 @@ and fitted again. For an input file made with another program the new value is o
 
 On the command line, the planes are listed in `list.in` as `MIXING cleanex_1.nv 0.0251` lines (a plane with 0 is the
 reference); `pikapika extract list.in -o pika.in` makes the input and `pikapika ui --spectra folder` shows the spectra.
+
+No peak list yet? `PEAKLIST auto` in `list.in` (or `PEAKLIST auto 5` for a lower threshold, in units of the noise) picks the
+first reference plane (T = 0) with a plain rule: positive points above sigma x noise that are the highest of their 3 x 3
+neighbours. The peaks are unassigned, named `?001`, `?002`, ... from the strongest, and kept next to the input file
+(`pika_<plane>_picked.xpk`) so that you can look at them and correct them. This is a rough first check, not a replacement
+for a peak list you have looked at. `pikapika pick plane.nv -o peaks.xpk` writes such a list on its own.
 The page can also read such a file ("CPMG with two fields, noise boxes, or a ready list.in?").
 
 ## Agent tools (MCP)

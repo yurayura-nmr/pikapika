@@ -6,7 +6,7 @@ was recorded how is read from a text file with these lines ("#" starts a comment
     FIELD    70.957              # 15N frequency, MHz (default: read from the planes)
     BOXSIZE  1                   # half width of the box that is summed, points: 1 is 3x3 (default)
     TOLERANCE 0  0               # Hz, 1H and 15N: how far the maximum is looked for in each plane (default 0: not)
-    PEAKLIST test.xpk
+    PEAKLIST test.xpk                    # or "PEAKLIST auto 8": pick the first reference plane (see picking.py)
     SPECTRUM r2_1.nv  0     0    # file, relaxation delay T (s; 0: reference), 1/tcp (1/s)
     SPECTRUM r2_2.nv  0.03  67
 
@@ -61,6 +61,7 @@ class Series:
     box: int
     planes: list[Plane]
     noise: list[float] | None  # per plane, from empty boxes
+    picked: tuple | None = None  # (picks, info, reference plane, x axis, y axis) when the peak list was picked, not given
 
 
 def _box_sum(data, x, y, a: float, b: float, box: int) -> float | None:
@@ -100,7 +101,7 @@ def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False,
     plane only, instead of at the listed position.
     """
     listing = Path(listing)
-    field, box, peak_file, spectra, tolerance = 0.0, 1, None, [], (0.0, 0.0)
+    field, box, peak_file, spectra, tolerance, auto = 0.0, 1, None, [], (0.0, 0.0), None
     def beside(name: str) -> Path:
         return listing.parent / (re.split(r"[/\\]", name)[-1] if confine else name)
 
@@ -117,7 +118,12 @@ def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False,
         elif key == "TOLERANCE":
             tolerance = (float(words[1]), float(words[2]))
         elif key == "PEAKLIST":
-            peak_file = beside(text.split(None, 1)[1])  # names may contain spaces
+            argument = text.split(None, 1)[1]
+            if argument.split()[0].lower() == "auto":  # no list yet: pick the reference plane
+                auto = float(argument.split()[1]) if len(argument.split()) > 1 else 8.0
+                peak_file = Path("picked peaks")
+            else:
+                peak_file = beside(argument)  # names may contain spaces
         elif key == "MIXING":
             if len(words) < 3:
                 raise ValueError(f"{listing.name}: a MIXING line needs a file and the mixing time")
@@ -132,7 +138,20 @@ def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False,
         raise ValueError(f"{listing.name} needs PEAKLIST and SPECTRUM lines (MIXING lines for CLEANEX-PM)")
     if not field:  # the 15N frequency of the planes
         field = round(read_nv(spectra[0][0])[2].sf, 3)
-    peaks = read_xpk(peak_file)
+    picked = None
+    if auto is not None:
+        from .picking import pick_file
+
+        reference = next((f for f, delay, _ in spectra if delay == 0), None)
+        if reference is None:
+            raise ValueError(f"{listing.name}: PEAKLIST auto picks the reference plane, but none (T = 0) is listed")
+        found, info, px, py = pick_file(reference, auto)
+        if not found:
+            raise ValueError(f"no peak above {auto:g} x noise in {reference.name}: try a lower sigma (PEAKLIST auto 5)")
+        picked = (found, info, reference, px, py)
+        peaks = [(f"{p.name}.HN", {"HN": p.x_ppm, "15N": p.y_ppm}, [px.sf, py.sf]) for p in found]
+    else:
+        peaks = read_xpk(peak_file)
     empty = read_xpk(noise_peaks) if noise_peaks else []
     planes, noise = [], []
     for file, delay, inv_tcp in spectra:
@@ -155,7 +174,7 @@ def load(listing: Path, noise_peaks: Path | None = None, confine: bool = False,
             if len(sums) < 5:
                 raise ValueError("at least 5 empty boxes inside the spectrum are needed to estimate the noise")
             noise.append(float(np.std(sums, ddof=1)))
-    return Series(field, box, planes, noise or None)
+    return Series(field, box, planes, noise or None, picked)
 
 
 def rates(series: Series) -> tuple[dict[str, list[tuple[float, float, float]]], dict[str, str]]:
