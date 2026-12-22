@@ -92,6 +92,7 @@ class Spectra:
     def __init__(self, folders):
         # planes of one folder, half width of the integration box
         self.groups: list[tuple[list[Plane], int]] = []
+        self.keep = None  # whatever must stay alive with the spectra (a temporary folder of uploaded planes)
         for path in map(Path, folders):
             listing = path / "list.in" if path.is_dir() else path
             if not listing.is_file():
@@ -100,6 +101,40 @@ class Spectra:
 
             series = load(listing)
             self.groups.append((series.planes, series.box))
+
+    def why_not(self, set_name: str, inv_tcp: float, value: float, series=(), mixing: bool = False) -> str:
+        """In words, why no spectrum was found for this data point (for the message in the page)."""
+        if not self.groups or not any(planes for planes, _ in self.groups):
+            return "no planes are loaded"
+        for planes, _ in self.groups:
+            missing = [p.file.name for p in planes if not Path(p.file).is_file()]
+            if missing:
+                return f"the plane file {missing[0]} is not there any more (the page keeps uploaded planes only while they are in use): load the planes again"
+        labels = [list(planes[0].peaks) for planes, _ in self.groups if planes]
+        label = _label(set_name, planes[0].peaks if planes else {})
+        if not any(label in names for names in labels):
+            known = ", ".join(labels[0][:4]) if labels and labels[0] else "none"
+            return f"the peak list of the loaded planes has no peak called {label} (it has {known} ...): is the input made from these planes?"
+        if mixing:
+            return f"no plane with this mixing time ({inv_tcp:g} s) and a reference plane was found for {label}"
+        curve = list(series) or [(inv_tcp, value)]
+        worst = []
+        for planes, _ in self.groups:
+            refs = [p for p in planes if p.delay == 0 and label in p.peaks]
+            if not refs:
+                worst.append("no reference plane (T = 0) has this peak")
+                continue
+            i0 = np.mean([p.peaks[label][2] for p in refs])
+            values = [(p, -np.log(p.peaks[label][2] / i0) / p.delay)
+                      for p in planes if p.delay and label in p.peaks and p.peaks[label][2] > 0]
+            near = [min((abs(r - y) for p, r in values if abs(p.inv_tcp - nu) < 0.5), default=np.inf) for nu, y in curve]
+            finite = [d for d in near if np.isfinite(d)]
+            if not finite:
+                worst.append("no plane has the 1/tcp of this point")
+            else:
+                worst.append(f"the planes give R2,eff that differ from the input by {np.median(finite):.3g} s-1 (median), more than "
+                             f"allowed ({0.05 + 2e-3 * abs(value):.3g})")
+        return f"{label}: " + "; ".join(worst) + ". The input is probably not made from these planes (or the peak list changed since)."
 
     def reference_file(self) -> Path | None:
         """The first reference plane (T = 0, or mixing time 0) of the first field."""

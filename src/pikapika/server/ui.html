@@ -1108,7 +1108,7 @@ function showPeak(source) {
   if (query === shownPeak) return;
   pending = setTimeout(async () => {
     shownPeak = query;
-    if (!peaks.has(query)) peaks.set(query, getJSON("/api/peak?" + query).catch(() => null));
+    if (!peaks.has(query)) peaks.set(query, getJSON("/api/peak?" + query).catch(error => ({ failed: error.message })));
     const found = await peaks.get(query);
     if (query !== shownPeak) return;
     drawPeak(source, found);
@@ -1121,7 +1121,7 @@ function drawPeak(source, found) {
   panel.hidden = false;
   const close = el("button", "close", panel);
   close.onclick = () => { panel.hidden = true; shownPeak = ""; };
-  if (!found) { el("div", "no spectrum for this point", panel); return; }
+  if (!found || found.failed) { el("div", "no spectrum for this point" + (found ? ": " + found.failed : ""), panel); return; }
   // the same contour levels for both plots, set by the noise, so the two can be compared; + and - move them
   const top = Math.max(...found.reference.values.flat());
   const noise = found.reference.noise;
