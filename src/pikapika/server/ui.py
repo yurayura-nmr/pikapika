@@ -34,8 +34,9 @@ class Server(ThreadingHTTPServer):
 class State:
     """One fit at a time; the last one stays available."""
 
-    def __init__(self, token: str, spectra=None):
+    def __init__(self, token: str, spectra=None, start=None):
         self.token = token
+        self.start_input = start  # (name, text) of an input file given on the command line, opened by the page
         self.spectra = spectra  # given on the command line only: the page cannot name folders
         self.lock = threading.Lock()
         self.status, self.message, self.name = "idle", "", ""
@@ -254,6 +255,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/api/status":
                 return self._json(state.report())
+            if url.path == "/api/start":
+                name, text = state.start_input or ("", "")
+                return self._json({"name": name, "input": text})
             if url.path == "/api/picks":
                 if query.get("download") == "1":
                     body, name = state.picks_file(float(query.get("sigma", "8")))
@@ -352,12 +356,12 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"started": True})
 
 
-def make_server(port: int = 8765, token: str | None = None, spectra=()) -> ThreadingHTTPServer:
+def make_server(port: int = 8765, token: str | None = None, spectra=(), start=None) -> ThreadingHTTPServer:
     if spectra:
         from ..spectra import Spectra
 
         spectra = Spectra(spectra)
-    state = State(token or secrets.token_urlsafe(24), spectra or None)
+    state = State(token or secrets.token_urlsafe(24), spectra or None, start)
     handler = type("BoundHandler", (Handler,), {"state": state})
     try:
         return Server(("127.0.0.1", port), handler)
@@ -365,8 +369,8 @@ def make_server(port: int = 8765, token: str | None = None, spectra=()) -> Threa
         return Server(("127.0.0.1", 0), handler)
 
 
-def serve(port: int = 8765, open_browser: bool = True, spectra=()) -> None:
-    server = make_server(port, spectra=spectra)
+def serve(port: int = 8765, open_browser: bool = True, spectra=(), start=None) -> None:
+    server = make_server(port, spectra=spectra, start=start)
     url = f"http://127.0.0.1:{server.server_address[1]}/#{server.RequestHandlerClass.state.token}"
     print(f"pikapika is at {url}\nCtrl+C to stop.", flush=True)
     if open_browser:

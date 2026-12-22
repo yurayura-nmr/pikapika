@@ -12,6 +12,8 @@ def _extract(args) -> None:
         text, report = write_input(series, args.model.upper(), args.shared, args.temperature)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"extract: {exc}") from None
+    where = [_relative(s.listing, args.output.resolve().parent) for s in series if s.listing]
+    text = "".join(f"# spectra: {w}\n" for w in where) + text  # `pikapika ui pika.in` finds the planes again from this
     args.output.write_text(text, newline="\n")
     print(f"{args.output}: {report['residues']} residues")
     for s in series:
@@ -71,6 +73,8 @@ def main(argv: list[str] | None = None) -> None:
     k.add_argument("--sigma", type=float, default=8.0, help="threshold in units of the noise (default 8)")
     k.add_argument("--overwrite", action="store_true", help="replace the output file if it exists")
     u = sub.add_parser("ui", help="open the web page for fitting (this machine only)")
+    u.add_argument("input", type=Path, nargs="?",
+                   help="an input file to open at once; if `extract` wrote it, its spectra are found again for the hover display")
     u.add_argument("--port", type=int, default=8765)
     u.add_argument("--no-browser", action="store_true")
     u.add_argument("--spectra", type=Path, action="append", default=[], metavar="FOLDER",
@@ -127,7 +131,18 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "ui":
         from .server.ui import serve
 
-        serve(args.port, open_browser=not args.no_browser, spectra=args.spectra)
+        spectra, start = list(args.spectra), None
+        if args.input:
+            if not args.input.is_file():
+                p.error(f"no such file: {args.input}")
+            for listing in recorded_spectra(args.input):
+                if not listing.is_file():
+                    print(f"note: the planes of {args.input.name} were listed in {listing}, which is not there (any more); "
+                          "hovering will not show spectra. Use --spectra FOLDER to name them.")
+                elif listing not in [_listing_of(s) for s in spectra]:  # not given twice
+                    spectra.append(listing)
+            start = (args.input.name, args.input.read_bytes().decode("utf-8", errors="replace"))
+        serve(args.port, open_browser=not args.no_browser, spectra=spectra, start=start)
     if args.command == "mcp":
         from .server.mcp import serve
 
@@ -146,6 +161,32 @@ def main(argv: list[str] | None = None) -> None:
         if res.function != doc.function or missing:
             p.error(f"{args.result.name} is not a result for {args.input.name}")
         _plot(doc, res, args.output, "publication" if args.publication else "analysis", args.ylim)
+
+
+def _relative(path: Path, folder: Path) -> str:
+    """The path as seen from `folder`, or the full path when there is no such way (another drive)."""
+    import os
+
+    try:
+        return os.path.relpath(path, folder)
+    except ValueError:
+        return str(path)
+
+
+def _listing_of(spectra: Path) -> Path:
+    path = Path(spectra).resolve()
+    return path / "list.in" if path.is_dir() else path
+
+
+def recorded_spectra(input_file: Path) -> list[Path]:
+    """The list files named in "# spectra: ..." lines at the top of an input written by `extract`."""
+    found = []
+    for line in input_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.startswith("#"):
+            break
+        if line.startswith("# spectra:"):
+            found.append((input_file.resolve().parent / line.split(":", 1)[1].strip()).resolve())
+    return found
 
 
 def _pick(args) -> None:

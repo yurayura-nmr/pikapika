@@ -1313,8 +1313,13 @@ document.querySelectorAll("[data-kind]").forEach(button => button.onclick = asyn
   button.disabled = false;
 });
 
-// a fit that finished before the page was (re)loaded is still shown
-if (token) wait().catch(error => $("status").textContent = error.message);
+// a fit that finished before the page was (re)loaded is still shown; an input file named on the command line is opened
+async function start() {
+  const begin = await getJSON("/api/start");
+  if (begin.name && !chosen) await take(new File([begin.input], begin.name));
+  await wait();
+}
+if (token) start().catch(error => $("status").textContent = error.message);
 else $("status").textContent = "Open the address printed by `pikapika ui` (it ends in #...).";
 </script>
 </body>

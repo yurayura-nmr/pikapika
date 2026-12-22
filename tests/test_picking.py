@@ -165,3 +165,35 @@ def test_the_thinned_grid_keeps_weak_peaks_and_stays_small():
     assert values.shape[0] <= 160 and values.shape[1] <= 320
     assert values.max() == 7.0 and values.min() == -9.0
     assert thin["x_ppm"][0] > thin["x_ppm"][1]
+
+
+def test_extract_records_the_planes_and_ui_finds_them_again(tmp_path):
+    import json
+    import threading
+    import urllib.request
+
+    from pikapika.cli import recorded_spectra
+    from pikapika.server.ui import make_server
+
+    data = tmp_path / "data"
+    data.mkdir()
+    rows = _planes(data)
+    (data / "list.in").write_text("\n".join(["FIELD 70.0", "PEAKLIST auto 8", *rows]))
+    out = tmp_path / "work" / "pika.in"
+    out.parent.mkdir()
+    main(["extract", str(data / "list.in"), "-o", str(out)])
+    first = out.read_text().splitlines()[0]
+    assert first.startswith("# spectra: ") and "data" in first
+    assert recorded_spectra(out) == [(data / "list.in").resolve()]  # relative in the file, found again from anywhere
+    server = make_server(0, token="secret", spectra=recorded_spectra(out), start=(out.name, out.read_text()))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/api/start", headers={"X-Token": "secret"})
+        begun = json.loads(urllib.request.urlopen(request).read())
+        assert begun["name"] == "pika.in" and "SET ?001-HN" in begun["input"]
+        assert server.RequestHandlerClass.state.spectra.reference_file().name == "p0.nv"
+    finally:
+        server.shutdown()
+        server.server_close()
+    (tmp_path / "plain.in").write_text("FUNCTION CPMG_RICHARDS\n")
+    assert recorded_spectra(tmp_path / "plain.in") == []  # an input from elsewhere names no planes
