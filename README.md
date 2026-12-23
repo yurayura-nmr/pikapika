@@ -75,6 +75,56 @@ Then start `pikapika ui` again. Your own files and results are not touched.
 Already comfortable with Python environments? `pip install "pikapika[fast,plot] @ git+https://github.com/yurayura-nmr/pikapika"`
 in any Python 3.12 or newer environment with git does the same.
 
+## A first analysis in the web page, step by step
+
+Start the page with `pikapika ui` (after `conda activate pikapika`). It opens in your browser and runs on your own computer
+only. The first two steps use `examples/p62_CPMG_residue_by_residue.in` (CPMG data, published; see `examples/README.md`),
+so you can follow along before using your own data. The pictures were taken with this file and, for the spectra, with
+made-up planes.
+
+**1. Choose the input file.** "Choose File" under "If you have an input file". pikapika reads the model from the file
+(here Carver-Richards CPMG), lists the residues, and you can untick residues you want to leave out.
+
+![Step 1: choose the input file](docs/img/walk-1-choose-input.png)
+
+**2. Fit.** Press "Fit". The defaults (30 random starts, no Monte Carlo) are a sensible first try; a large fit takes
+seconds to a few minutes.
+
+![Step 2: fit](docs/img/walk-2-fit.png)
+
+**3. Look at the result.** The boxes give the total χ², the degrees of freedom and the reduced χ². Yellow notes warn when
+a parameter sits at its limit or the model does not explain the data. Click a residue in the table to see its data,
+the curve and the residuals. "Download table (CSV)", the PDF plots and the JSON result are above the table.
+
+![Step 3: results](docs/img/walk-3-results.png)
+
+**4. Choose what is shared (optional).** "Sharing of parameters" decides which residues have their own value of a
+parameter (local), share one value (global or a group letter), keep a fixed number, or must stay inside a range
+(restrained). Fit again to compare; the `compare` tool of the agent interface or `pikapika.api.compare` gives an
+F-test and AIC for two fits of the same data.
+
+![Step 4: sharing of parameters](docs/img/walk-4-sharing.png)
+
+**5. Planes and peaks (optional).** If you have the planes (NMRView `.nv`), step 3 of the page shows the peak behind
+every data point, or makes the input for you. Choose the planes, tell the table which plane is the reference (T = 0) and
+the delays and 1/tcp of the others. A peak list is optional: without one, "Show the picks in the reference plane" draws the
+reference plane with a + on every pick (the threshold can be changed, and the list downloaded), and "Measure peaks and make
+an input" uses these picks. The peaks are unassigned (`?001`, `?002`, ...) and the picking is rough: look at it.
+
+![Step 5: planes, picks and the input from them](docs/img/walk-5-planes-and-picks.png)
+
+**6. Hover a data point.** With the planes loaded, hovering a point of the fit shows the spectrum it came from, with
+the measured plane on the left and the reference plane on the right. `+` and `-` move the lowest contour; clicking in
+the left plot measures that point at another position (for an input made from the planes in the page, "use this value"
+replaces the point and fits again).
+
+![Step 6: the peak behind a data point](docs/img/walk-6-hover-spectrum.png)
+
+**Other series, for example temperature.** A series against temperature (linear or parabola) is fitted in the same
+page with `FUNCTION LINEAR` or `PARABOLA` (see below). This is the same page after fitting three residues:
+
+![A parabola fitted to shifts against temperature](docs/img/walk-7-temperature-parabola.png)
+
 ## Fit
 
 ```
