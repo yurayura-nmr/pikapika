@@ -94,7 +94,26 @@ Models (equations in `docs/models.md`):
 - R1rho: `R1RHO_PALMER05_ON`, `_OFF`, `R1RHO_MATRIX_ON`, `_OFF`
 - exchange: `CLEANEX`
 - titration: `TITR_classic2` (fast exchange)
-- curves: `CONST`, `LINEAR`, `EXP2`, `EXP3`, `GAUSS`, `GAUSS2`
+- curves: `CONST`, `LINEAR`, `PARABOLA`, `EXP2`, `EXP3`, `GAUSS`, `GAUSS2`
+
+A series against temperature (chemical shifts, intensities) is a `LINEAR` or `PARABOLA` curve with one data set per
+residue: write the temperature relative to a reference, for example `T - 298` in K, so that `A` is the value at 298 K,
+`B` the slope there and `2C` the curvature. Leave out the error column for an unweighted fit.
+
+```
+FUNCTION PARABOLA
+SET 5-HN
+PAR A -50 50
+PAR B -1 1
+PAR C -0.1 0.1
+DATA -20 8.3801 0.002      # x (T - 298), y, error
+DATA -10 8.2900 0.002
+DATA   0 8.1980 0.002
+DATA  10 8.1155 0.002
+```
+
+Fit it with `LINEAR` as well and compare the two (MCP tool `compare`, or `pikapika.api.compare`): an F-test and AIC say
+whether the curvature is justified.
 
 `--model` fits two-state CPMG data with another of the CPMG models, and `--exclude 7-HN,60-HN` leaves residues out.
 The web page does both too, and lets you choose which residues share a parameter.

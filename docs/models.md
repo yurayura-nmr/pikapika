@@ -69,7 +69,7 @@ $\cosh^{-1}(x)\approx \eta_+ + \ln D_+$ (the $D_-\cos\eta_-$ term is negligible)
 Reference: Carver & Richards, J. Magn. Reson. 6, 89 (1972); see also Millet et al.,
 JACS 122, 2867 (2000).
 
-## Simple curves (`CONST`, `LINEAR`, `EXP2`, `EXP3`, `GAUSS`, `GAUSS2`)
+## Simple curves (`CONST`, `LINEAR`, `PARABOLA`, `EXP2`, `EXP3`, `GAUSS`, `GAUSS2`)
 
 One variable $x$, data lines `DATA x y err`, no $R_{20}$.
 
@@ -77,6 +77,7 @@ One variable $x$, data lines `DATA x y err`, no $R_{20}$.
 |---|---|
 | `CONST` | $C$ |
 | `LINEAR` | $A + Bx$ |
+| `PARABOLA` | $A + Bx + Cx^2$ (give $x$ relative to a reference, for example $T - 298$ K: $A$ is then the value there, $B$ the slope there, $2C$ the curvature) |
 | `EXP2` | $A e^{Bx}$ (a decay has $B<0$: the rate is $-B$) |
 | `EXP3` | $A e^{Bx} + C$ |
 | `GAUSS` | $A e^{-Bx^2}$ |

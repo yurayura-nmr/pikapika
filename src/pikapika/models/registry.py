@@ -52,6 +52,7 @@ TITLES = {
     "CPMG_RICHARDS": "CPMG, two states (Carver-Richards)",
     "CONST": "Constant",
     "LINEAR": "Straight line",
+    "PARABOLA": "Parabola",
     "EXP2": "Exponential",
     "EXP3": "Exponential with offset",
     "GAUSS": "Gaussian",
