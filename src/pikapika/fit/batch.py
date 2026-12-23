@@ -18,7 +18,7 @@ from ..schemas.fit import ClusterFit
 
 # functions that accept (problems, points) arrays with one parameter value per problem
 _ARRAY_FORM = {name: MODELS[name].model for name in (
-    "CONST", "LINEAR", "EXP2", "EXP3", "GAUSS", "GAUSS2", "CPMG_CONST", "CPMG_MEIBOOM", "CLEANEX",
+    "CONST", "LINEAR", "PARABOLA", "EXP2", "EXP3", "GAUSS", "GAUSS2", "CPMG_CONST", "CPMG_MEIBOOM", "CLEANEX",
     "TITR_CLASSIC2")}
 _ARRAY_FORM["CPMG_RICHARDS"] = cpmg.richards_many
 

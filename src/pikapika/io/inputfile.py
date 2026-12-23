@@ -31,7 +31,7 @@ class Point:
 
 # Functions other than CPMG: DATA x... [index] y [err], as (number of x columns, has an index)
 _LAYOUT = {
-    **dict.fromkeys(("CONST", "LINEAR", "EXP2", "EXP3", "GAUSS", "GAUSS2", "CLEANEX"), (1, False)),
+    **dict.fromkeys(("CONST", "LINEAR", "PARABOLA", "EXP2", "EXP3", "GAUSS", "GAUSS2", "CLEANEX"), (1, False)),
     "TITR_CLASSIC2": (4, True),
     **dict.fromkeys(("R1RHO_PALMER05_ON", "R1RHO_MATRIX_ON"), (3, True)),
     **dict.fromkeys(("R1RHO_PALMER05_OFF", "R1RHO_MATRIX_OFF"), (4, True)),

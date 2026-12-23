@@ -16,6 +16,13 @@ def linear(x, a, b):
     return a + b * np.asarray(x, float)
 
 
+def parabola(x, a, b, c):
+    """a + b x + c x^2. Give x relative to a reference (for example T - 298 K): then a is the value at the reference, b the
+    slope there and 2c the curvature, and the three parameters hardly depend on each other."""
+    x = np.asarray(x, float)
+    return a + b * x + c * x * x
+
+
 def exp2(x, a, b):
     return a * _exp(b * np.asarray(x, float))
 
@@ -36,6 +43,7 @@ def gauss2(x, a, b, c, d):
 MODELS = {
     "CONST": (const, ("C",)),
     "LINEAR": (linear, ("A", "B")),
+    "PARABOLA": (parabola, ("A", "B", "C")),
     "EXP2": (exp2, ("A", "B")),
     "EXP3": (exp3, ("A", "B", "C")),
     "GAUSS": (gauss, ("A", "B")),
@@ -48,3 +56,4 @@ BOUNDS = {
     name: {p: _RATE if p in ("B", "D") else _AMPLITUDE for p in params} for name, (_, params) in MODELS.items()
 }
 BOUNDS["LINEAR"] = {"A": _AMPLITUDE, "B": _RATE}
+BOUNDS["PARABOLA"] = {"A": _AMPLITUDE, "B": _RATE, "C": _RATE}
