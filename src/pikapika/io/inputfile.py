@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -153,12 +154,22 @@ def parse_input(raw: bytes) -> InputFile:
             doc.weighted &= len(rest) == 2
             index = tok[1 + count] if indexed else "0"
             columns = tuple(float(v) for v in tok[1:1 + count])
-            current.append(Point(columns, index, float(rest[0]), float(rest[1]) if len(rest) == 2 else 1.0))
+            current.append(_point(set_name, line, columns, index, float(rest[0]), float(rest[1]) if len(rest) == 2 else 1.0))
         elif key == "DATA" and current is not None:
             # CPMG: DATA 1/tcp [other conditions...] field_ratio index y err
             columns = (float(tok[1]), float(tok[-4]))
-            current.append(Point(columns, tok[-3], float(tok[-2]), float(tok[-1])))
+            current.append(_point(set_name, line, columns, tok[-3], float(tok[-2]), float(tok[-1])))
     return doc
+
+
+def _point(set_name: str, line: str, columns: tuple, index: str, y: float, err: float) -> Point:
+    """A data point; a value that is not a number or an error that is not positive would give a chi2 of nan or inf."""
+    if not all(math.isfinite(v) for v in (*columns, y, err)):
+        raise ValueError(f"set {set_name}: a value on a DATA line is not a finite number: {line.strip()!r}")
+    if err <= 0:
+        raise ValueError(f"set {set_name}: the error on a DATA line must be positive (it is the weight of the point): "
+                         f"{line.strip()!r}")
+    return Point(columns, index, y, err)
 
 
 def _param_line(keyword: str, name: str, p: Param) -> str:
