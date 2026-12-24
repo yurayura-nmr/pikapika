@@ -48,6 +48,8 @@ def read_nv(path: Path) -> tuple[np.ndarray, Axis, Axis]:
         axes.append(Axis(size, block, *struct.unpack_from("<4f", raw, 1024 + 128 * d + 24)))
     x, y = axes
     nx, ny = -(-x.size // x.block), -(-y.size // y.block)  # blocks, x fastest within and between blocks
+    if header + 4 * nx * ny * x.block * y.block > len(raw):
+        raise ValueError(f"{Path(path).name} is incomplete: the file ends before the data do (copy or download interrupted?)")
     blocks = np.frombuffer(raw, "<f4", count=nx * ny * x.block * y.block, offset=header)
     data = blocks.reshape(ny, nx, y.block, x.block).transpose(0, 2, 1, 3).reshape(ny * y.block, nx * x.block)
     return data[: y.size, : x.size], x, y

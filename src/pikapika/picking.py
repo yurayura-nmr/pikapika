@@ -40,9 +40,11 @@ def _refine(left: float, centre: float, right: float) -> float:
 
 def pick(data: np.ndarray, x: Axis, y: Axis, sigma: float = 8.0) -> tuple[list[Pick], dict]:
     """Positive peaks of data[y, x] above sigma x noise, strongest first, and what was used."""
-    if sigma <= 0:
-        raise ValueError("sigma must be positive")
+    if not np.isfinite(sigma) or sigma <= 0:
+        raise ValueError("sigma must be a positive number")
     noise = noise_of(data)
+    if not np.isfinite(noise):
+        raise ValueError("the plane contains values that are not numbers (nan or inf)")
     if noise == 0:
         raise ValueError("the plane has no noise (a constant background): there is nothing to compare a peak with")
     threshold = sigma * noise

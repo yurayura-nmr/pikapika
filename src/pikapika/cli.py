@@ -96,7 +96,10 @@ def main(argv: list[str] | None = None) -> None:
         from .fit.engine import fit
         from .io.inputfile import read_input
 
-        doc = read_input(args.input)
+        try:
+            doc = read_input(args.input)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"fit: {exc}") from None
         if args.exclude:
             from .api import exclude
 
@@ -115,7 +118,9 @@ def main(argv: list[str] | None = None) -> None:
                 f"{k}={v:.6g}" + (f"+-{s.se[k]:.2g}" if s.se else "") for k, v in s.params.items())
             print(f"{name:12s} chi2={s.chi2:10.4g}  {values}")
         dof = res.n_points - res.n_free
-        print(f"total chi2={res.chi2:.6g}  DoF={dof}  chi2/DoF={res.chi2 / dof:.6g}")
+        print(f"total chi2={res.chi2:.6g}  DoF={dof}" + (f"  chi2/DoF={res.chi2 / dof:.6g}" if dof > 0 else ""))
+        if dof <= 0:
+            print("warning: as many free parameters as data points or more: chi2 means little")
         if not doc.weighted:
             print("the input has no errors: chi2 is the plain sum of squares")
         if args.json:
