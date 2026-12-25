@@ -62,6 +62,25 @@ TOOLS = {
                  "evidence: a model with more parameters always fits at least as well."),
                 _schema(["first", "second"], first={"type": "string", "description": "result_path of one fit"},
                         second={"type": "string", "description": "result_path of the other fit"})),
+    "map_structure": (("Put a fitted value of every residue on a structure: writes PREFIX.pdb (the B-factor of each residue is "
+                       "its value, 0 = none), PREFIX.pml (PyMOL) and PREFIX.cxc (ChimeraX) scripts that colour by it, and "
+                       "PREFIX.csv. quantity rex (default) is Rex taken from the FITTED curve (model R2eff at the lowest "
+                       "minus the highest CPMG frequency, in one field); or a fitted parameter such as KEX, DW, PAPB. "
+                       "Residues whose fit is not better than a flat line (F-test, p > alpha) get no value, so noise does "
+                       "not colour the structure. Residues are matched by the number at the start of the data set name; "
+                       "use offset if the structure is numbered differently. Check the returned lists of residues without "
+                       "value or not in the structure."),
+                      _schema(["input", "pdb", "output_prefix"], input=_PATH,
+                              pdb={"type": "string", "description": "path of the structure (.pdb)"},
+                              output_prefix={"type": "string", "description": "path without extension for the four files"},
+                              result_path={"type": "string", "description": "a saved fit of this input (default: fit now)"},
+                              quantity={"type": "string", "default": "rex"},
+                              field={"type": "number", "description": "field ratio to take Rex from (default: the highest)"},
+                              alpha={"type": "number", "default": 0.01, "description": "p-value limit against a flat line; 1 keeps all"},
+                              offset={"type": "integer", "default": 0, "description": "added to the residue numbers of the data sets"},
+                              chains={"type": "string", "description": "letters of the chains to colour (default all)"},
+                              starts={"type": "integer", "minimum": 1, "default": 30},
+                              overwrite={"type": "boolean", "default": False})),
     "get_set": ("One data set of a saved result: parameters, and each point with its residual.",
                 _schema(["input", "result_path", "set"], input=_PATH,
                         result_path={"type": "string"}, set={"type": "string"})),
@@ -172,6 +191,18 @@ def get_set(input, result_path, set):
     return detail
 
 
+def map_structure(input, pdb, output_prefix, result_path=None, quantity="rex", field=None, alpha=0.01, offset=0,
+                  chains=None, starts=30, overwrite=False):
+    from ..structure import write_files
+
+    doc, result = _load(input, result_path) if result_path else (None, None)
+    if doc is None:
+        doc = read_input(input)
+        result = api.run_fit(doc, starts=starts)
+    return write_files(doc, result, pdb, output_prefix, overwrite, quantity=quantity, field=field, alpha=alpha,
+                       offset=offset, chains=chains)
+
+
 def plot(input, result_path, output, max_pages=None, overwrite=False, style="analysis", ylim=None):
     target = _target(output, overwrite, (".pdf", ".png"))
     doc, result = _load(input, result_path)
@@ -181,7 +212,7 @@ def plot(input, result_path, output, max_pages=None, overwrite=False, style="ana
                                                 overwrite=overwrite, style=style, ylim=ylim)]}
 
 
-_FUNCTIONS = {f.__name__: f for f in (list_models, inspect_input, get_sharing, fit, compare, get_set, plot)}
+_FUNCTIONS = {f.__name__: f for f in (list_models, inspect_input, get_sharing, fit, compare, map_structure, get_set, plot)}
 
 
 def call(name: str, arguments: dict) -> dict:

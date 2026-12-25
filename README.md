@@ -239,13 +239,32 @@ reference plane with a + on every pick (the threshold can be changed, the list c
 and make an input" then uses these picks.
 The page can also read such a file ("CPMG with two fields, noise boxes, or a ready list.in?").
 
+## Colour a structure by Rex
+
+If you have a structure (PDB file), pikapika can show where the dispersion is. `Rex` is taken from the *fitted* curve (the
+model R2,eff at the lowest minus the highest CPMG frequency of the residue's data, in one field; the highest field unless
+`--field` says otherwise), which is less noisy than the difference of two measured points. A residue whose fit is not clearly
+better than a flat line (F-test, p > 0.01; change it with `--alpha`) gets no value, so noise does not colour the structure.
+
+```
+pikapika structure pika.in structure.pdb -o rex
+```
+
+This fits the input (or reads a fit saved with `fit --json` and `--result`) and writes `rex.pdb` (the value of each residue in
+the B-factor column, 0 = no value), `rex.pml` (PyMOL), `rex.cxc` (ChimeraX) and `rex.csv`. Open the `.pml` in PyMOL or the `.cxc`
+in ChimeraX with the `.pdb` in the same folder. Residues are matched by the number at the start of the data set name (`408-HN`
+is residue 408); `--offset N` shifts the numbers, `--chains A` colours only some chains, and `--quantity KEX` (or `DW`, `PAPB`)
+colours by a fitted parameter instead. The command lists the residues that got no value and the data sets whose residue is not
+in the structure. In the web page, the same is under "Colour a structure by a fitted value" below the results; the agent
+tool is `map_structure`.
+
 ## Agent tools (MCP)
 
 ```
 claude mcp add pikapika -- pikapika mcp
 ```
 
-The tools are `list_models`, `inspect_input`, `get_sharing`, `fit`, `compare`, `get_set` and `plot`. `fit` can also change the model and the sharing
+The tools are `list_models`, `inspect_input`, `get_sharing`, `fit`, `compare`, `map_structure` (Rex on a structure), `get_set` and `plot`. `fit` can also change the model and the sharing
 (local, global, groups, fixed values, ranges), and `compare` weighs two saved fits against each other (AIC, BIC, F-test). They read and write files on your machine,
 and what they return goes to the model the agent uses: consider that before using unpublished data.
 

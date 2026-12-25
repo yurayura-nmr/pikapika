@@ -206,6 +206,18 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
     <button data-kind="csv">Download table (CSV)</button>
     <button data-kind="json">Download result (JSON)</button>
   </div>
+  <details id="structure" hidden>
+    <summary>Colour a structure by a fitted value (PDB)</summary>
+    <p>Rex is taken from the fitted curve (model R2,eff at the lowest minus the highest CPMG frequency), not from the data. A residue whose fit is not better than a flat line gets no value. You get a zip with the PDB (the value of each residue in the B-factor column, 0 = none) and scripts for PyMOL and ChimeraX.</p>
+    <div class="row">
+      <label>Structure (.pdb) <input type="file" id="pdb" accept=".pdb,.ent"></label>
+      <label>Colour by <select id="structure-quantity"></select></label>
+      <label title="Added to the residue numbers of the data sets to match the structure">number offset <input type="number" id="structure-offset" value="0" step="1" style="width:5em"></label>
+      <label title="Residues whose fit is not better than a flat line with this p-value get no value. 1 keeps all.">p limit <input type="number" id="structure-alpha" value="0.01" step="any" min="0" max="1" style="width:5em"></label>
+      <label title="Letters of the chains to colour; empty: all">chains <input type="text" id="structure-chains" style="width:4em"></label>
+      <button id="structure-go">Download structure files (zip)</button>
+    </div>
+  </details>
   <div id="main">
     <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
     <div><h3 id="setname"></h3><div id="params"></div><div id="plots"></div>
@@ -911,6 +923,7 @@ async function show() {
   for (const note of notes)
     el("div", written(note), $("warnings")).className = "warn";
   $("results").hidden = false;
+  offerStructure();
   sortKey = null;
   table();
   await select(summary.sets[0].name);
@@ -1312,6 +1325,32 @@ document.querySelectorAll("[data-kind]").forEach(button => button.onclick = asyn
   }
   button.disabled = false;
 });
+
+// colour a structure: the choices of the fit decide what can be shown
+function offerStructure() {
+  const params = summary.sets.length ? Object.keys(summary.sets[0].params) : [];
+  const options = [];
+  if (summary.function.startsWith("CPMG")) options.push(["rex", "Rex (from the fitted curve)"]);
+  params.forEach(name => options.push([name, name]));
+  $("structure-quantity").replaceChildren(...options.map(([value, text]) => new Option(text, value)));
+  $("structure").hidden = !options.length;
+}
+$("structure-go").onclick = async () => {
+  const file = $("pdb").files[0];
+  if (!file) { $("status").textContent = "Choose the structure (.pdb) first."; return; }
+  $("structure-go").disabled = true;
+  try {
+    const query = new URLSearchParams({ quantity: $("structure-quantity").value, offset: $("structure-offset").value || "0",
+                                         alpha: $("structure-alpha").value || "0.01", chains: $("structure-chains").value.trim() });
+    const response = await api("/api/structure?" + query, { method: "POST", body: await file.arrayBuffer() });
+    const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition"))[1];
+    saveAs(await response.blob(), name);
+    $("status").textContent = "Structure files saved: open the .pml in PyMOL or the .cxc in ChimeraX.";
+  } catch (error) {
+    $("status").textContent = error.message;
+  }
+  $("structure-go").disabled = false;
+};
 
 // a fit that finished before the page was (re)loaded is still shown; an input file named on the command line is opened
 async function start() {
