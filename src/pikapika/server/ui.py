@@ -201,6 +201,36 @@ def _download(state: State, kind: str, ylim: tuple[float, float] | None = None,
         return path.read_bytes(), path.name
 
 
+def _structure(state: State, pdb: bytes, query: dict) -> tuple[bytes, str]:
+    """A zip with the structure coloured by a fitted value: PDB with B-factors, PyMOL and ChimeraX scripts, a table."""
+    import io
+    import zipfile
+
+    from ..structure import build
+
+    if state.result is None:
+        raise ValueError("no result yet: fit first")
+    stem = (Path(state.name).stem or "fit") + "_structure"
+    field = query.get("field", "")
+    made = build(state.doc, state.result, pdb.decode("latin-1"), stem, query.get("quantity", "rex") or "rex",
+                 float(field) if field else None, float(query.get("alpha", "0.01") or 0.01),
+                 int(query.get("offset", "0") or 0), query.get("chains") or None)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for key, ext in (("pdb", ".pdb"), ("pml", ".pml"), ("cxc", ".cxc"), ("csv", ".csv")):
+            archive.writestr(stem + ext, made[key].encode("latin-1" if key == "pdb" else "utf-8"))
+        report = made["report"]
+        archive.writestr(stem + "_readme.txt", (
+            f"{report['quantity']} on the structure: {len(report['residues_with_value'])} of "
+            f"{report['residues_in_structure']} residues have a value (colour scale 0 to {report['largest']:.4g}).\n"
+            "Open the .pml in PyMOL or the .cxc in ChimeraX, with the .pdb in the same folder. 0 in the B-factor column "
+            "means no value.\nResidues without a value, and why:\n" +
+            "".join(f"  {item['set']}: {item['why']}\n" for item in report["no_value"]) +
+            ("Data sets whose residue is not in the structure (check the offset): " +
+             ", ".join(map(str, report["not_in_structure"])) + "\n" if report["not_in_structure"] else "")))
+    return out.getvalue(), stem + ".zip"
+
+
 def _peak(state: State, query: dict):
     """The peak behind a data point; a ValueError says in words why there is none."""
     name, nu, y = query.get("set", ""), float(query.get("inv_tcp", "nan")), float(query.get("y", "nan"))
@@ -326,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if not self._allowed():
             return self._json({"error": STALE}, 403)
-        if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract", "/api/attach", "/api/repick"}:
+        if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract", "/api/attach", "/api/repick", "/api/structure"}:
             return self._json({"error": "not found"}, 404)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         try:
@@ -339,6 +369,12 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= MAX_UPLOAD:
                 raise ValueError("the file is empty or too large")
+            if url.path == "/api/structure":
+                try:
+                    body, name = _structure(self.state, self.rfile.read(size), query)
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, 400)
+                return self._send(body, "application/zip", name=name)
             if url.path == "/api/upload":
                 self.state.upload(query.get("group", ""), query.get("name", ""), self.rfile.read(size),
                                   query.get("first") == "1")

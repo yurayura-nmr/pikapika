@@ -31,6 +31,31 @@ def _extract(args) -> None:
             print(f"    {name}: {reason}")
 
 
+def _structure(args) -> None:
+    from .fit.engine import fit
+    from .io.inputfile import read_input
+    from .schemas.fit import FitResult
+    from .structure import write_files
+
+    try:
+        doc = read_input(args.input)
+        result = (FitResult.model_validate_json(args.result.read_text(encoding="utf-8")) if args.result
+                  else fit(doc, starts=args.starts, seed=args.seed))
+        r = write_files(doc, result, args.pdb, args.output, args.overwrite, quantity=args.quantity, field=args.field,
+                        alpha=args.alpha, offset=args.offset, chains=args.chains, largest=args.largest)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"structure: {exc}") from None
+    print(f"{r['quantity']}: {len(r['residues_with_value'])} of {r['residues_in_structure']} residues of the structure have a value "
+          f"(largest {r['largest']:.4g}); colour scale 0 to {r['largest']:.4g}")
+    if r.get("field_ratio"):
+        print("taken from field ratio " + ", ".join(f"{x:g}" for x in r["field_ratio"]))
+    for item in r["no_value"]:
+        print(f"  no value: {item['set']}: {item['why']}")
+    if r["not_in_structure"]:
+        print("  data sets whose residue is not in the structure (check --offset): " + ", ".join(map(str, r["not_in_structure"])))
+    print("wrote " + ", ".join(Path(w).name for w in r["written"]))
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="pikapika")
     p.add_argument("--version", action="store_true")
@@ -80,6 +105,22 @@ def main(argv: list[str] | None = None) -> None:
     u.add_argument("--spectra", type=Path, action="append", default=[], metavar="FOLDER",
                    help="folder with planes (.nv) and list.in, or a list file; "
                         "hovering a CPMG point shows its peak; repeat per field")
+    t = sub.add_parser("structure", help="colour a structure by Rex of a CPMG fit (or another fitted value): PDB with B-factors, PyMOL and ChimeraX scripts")
+    t.add_argument("input", type=Path, help="the input file to fit (or already fitted: see --result)")
+    t.add_argument("pdb", type=Path, help="the structure (.pdb)")
+    t.add_argument("-o", "--output", type=Path, required=True, metavar="PREFIX",
+                   help="writes PREFIX.pdb, PREFIX.pml (PyMOL), PREFIX.cxc (ChimeraX) and PREFIX.csv")
+    t.add_argument("--result", type=Path, help="a result written by fit --json (default: fit now)")
+    t.add_argument("--quantity", default="rex", help="rex (default; from the fitted curve) or a fitted parameter such as KEX, DW, PAPB")
+    t.add_argument("--field", type=float, help="field ratio of the data to take Rex from (default: the highest field)")
+    t.add_argument("--alpha", type=float, default=0.01,
+                   help="residues whose fit is not better than a flat line with this p-value get no value (default 0.01; 1 keeps all)")
+    t.add_argument("--offset", type=int, default=0, help="added to the residue numbers of the data sets to match the structure")
+    t.add_argument("--chains", help="letters of the chains to colour (default all)")
+    t.add_argument("--max", type=float, dest="largest", help="value at the top of the colour scale (default the largest)")
+    t.add_argument("--starts", type=int, default=30)
+    t.add_argument("--seed", type=int, default=0)
+    t.add_argument("--overwrite", action="store_true")
     sub.add_parser("mcp", help="serve the agent tools over stdin/stdout (Model Context Protocol)")
     args = p.parse_args(argv)
     if args.command == "extract":
@@ -87,6 +128,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "pick":
         _pick(args)
+        return
+    if args.command == "structure":
+        _structure(args)
         return
     if args.version:
         from . import __version__
