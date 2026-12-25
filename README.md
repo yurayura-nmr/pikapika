@@ -120,6 +120,12 @@ replaces the point and fits again).
 
 ![Step 6: the peak behind a data point](docs/img/walk-6-hover-spectrum.png)
 
+**7. Show the dispersion on a structure (optional, CPMG).** Below the results, "Colour a structure by a fitted value" takes a
+PDB file and gives a zip with the structure (the value of each residue in the B-factor column) and scripts for PyMOL and
+ChimeraX. By default the value is Rex of the fitted curve (see "Colour a structure by Rex" below).
+
+![Step 7: colour a structure by Rex](docs/img/walk-8-structure.png)
+
 **Other series, for example temperature.** A series against temperature (linear or parabola) is fitted in the same
 page with `FUNCTION LINEAR` or `PARABOLA` (see below). This is the same page after fitting three residues:
 
@@ -255,8 +261,9 @@ the B-factor column, 0 = no value), `rex.pml` (PyMOL), `rex.cxc` (ChimeraX) and 
 in ChimeraX with the `.pdb` in the same folder. Residues are matched by the number at the start of the data set name (`408-HN`
 is residue 408); `--offset N` shifts the numbers, `--chains A` colours only some chains, and `--quantity KEX` (or `DW`, `PAPB`)
 colours by a fitted parameter instead. The command lists the residues that got no value and the data sets whose residue is not
-in the structure. In the web page, the same is under "Colour a structure by a fitted value" below the results; the agent
-tool is `map_structure`.
+in the structure. In the web page, the same is under "Colour a structure by a fitted value" below the results (step 7 above);
+the agent tool is `map_structure`. Open the files in a viewer you already use (PyMOL, ChimeraX); the scripts colour residues with
+a value from yellow (0) to red (the largest value, or `--max`) and the others grey.
 
 ## Agent tools (MCP)
 
