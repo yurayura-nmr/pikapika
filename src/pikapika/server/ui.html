@@ -214,6 +214,8 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
       <label>Colour by <select id="structure-quantity"></select></label>
       <label title="Added to the residue numbers of the data sets to match the structure">number offset <input type="number" id="structure-offset" value="0" step="1" style="width:5em"></label>
       <label title="Residues whose fit is not better than a flat line with this p-value get no value. 1 keeps all.">p limit <input type="number" id="structure-alpha" value="0.01" step="any" min="0" max="1" style="width:5em"></label>
+      <label title="Residues below this value get no value; also the bottom of the colour scale. Empty: 0">minimum <input type="number" id="structure-min" step="any" style="width:5em"></label>
+      <label title="Top of the colour scale. Empty: the largest value. Set it when one large value makes the others look alike">maximum <input type="number" id="structure-max" step="any" style="width:5em"></label>
       <label title="Letters of the chains to colour; empty: all">chains <input type="text" id="structure-chains" style="width:4em"></label>
       <button id="structure-go">Download structure files (zip)</button>
     </div>
@@ -1341,7 +1343,8 @@ $("structure-go").onclick = async () => {
   $("structure-go").disabled = true;
   try {
     const query = new URLSearchParams({ quantity: $("structure-quantity").value, offset: $("structure-offset").value || "0",
-                                         alpha: $("structure-alpha").value || "0.01", chains: $("structure-chains").value.trim() });
+                                         alpha: $("structure-alpha").value || "0.01", chains: $("structure-chains").value.trim(),
+                                         min: $("structure-min").value, max: $("structure-max").value });
     const response = await api("/api/structure?" + query, { method: "POST", body: await file.arrayBuffer() });
     const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition"))[1];
     saveAs(await response.blob(), name);

@@ -68,8 +68,9 @@ TOOLS = {
                        "minus the highest CPMG frequency, in one field); or a fitted parameter such as KEX, DW, PAPB. "
                        "Residues whose fit is not better than a flat line (F-test, p > alpha) get no value, so noise does "
                        "not colour the structure. Residues are matched by the number at the start of the data set name; "
-                       "use offset if the structure is numbered differently. Check the returned lists of residues without "
-                       "value or not in the structure."),
+                       "use offset if the structure is numbered differently. A name with several residues (A116+I218, "
+                       "overlapped peaks) gets no value. Check the returned lists of residues without value or not in "
+                       "the structure."),
                       _schema(["input", "pdb", "output_prefix"], input=_PATH,
                               pdb={"type": "string", "description": "path of the structure (.pdb)"},
                               output_prefix={"type": "string", "description": "path without extension for the four files"},
@@ -79,6 +80,8 @@ TOOLS = {
                               alpha={"type": "number", "default": 0.01, "description": "p-value limit against a flat line; 1 keeps all"},
                               offset={"type": "integer", "default": 0, "description": "added to the residue numbers of the data sets"},
                               chains={"type": "string", "description": "letters of the chains to colour (default all)"},
+                              max_value={"type": "number", "description": "top of the colour scale (default the largest value); set it when one large value makes the others look alike"},
+                              min_value={"type": "number", "description": "residues below this value get no value; also the bottom of the scale (default 0)"},
                               starts={"type": "integer", "minimum": 1, "default": 30},
                               overwrite={"type": "boolean", "default": False})),
     "get_set": ("One data set of a saved result: parameters, and each point with its residual.",
@@ -192,7 +195,7 @@ def get_set(input, result_path, set):
 
 
 def map_structure(input, pdb, output_prefix, result_path=None, quantity="rex", field=None, alpha=0.01, offset=0,
-                  chains=None, starts=30, overwrite=False):
+                  chains=None, max_value=None, min_value=None, starts=30, overwrite=False):
     from ..structure import write_files
 
     doc, result = _load(input, result_path) if result_path else (None, None)
@@ -200,7 +203,7 @@ def map_structure(input, pdb, output_prefix, result_path=None, quantity="rex", f
         doc = read_input(input)
         result = api.run_fit(doc, starts=starts)
     return write_files(doc, result, pdb, output_prefix, overwrite, quantity=quantity, field=field, alpha=alpha,
-                       offset=offset, chains=chains)
+                       offset=offset, chains=chains, largest=max_value, smallest=min_value)
 
 
 def plot(input, result_path, output, max_pages=None, overwrite=False, style="analysis", ylim=None):
