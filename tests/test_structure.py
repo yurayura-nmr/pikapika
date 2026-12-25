@@ -202,3 +202,39 @@ def test_web_page_endpoint(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_a_name_with_several_residues_gets_no_value(fitted):
+    doc, result = fitted
+    old, new = "430-HN", "A430+I433-HN"
+    doc2 = replace(doc, sets={(new if k == old else k): v for k, v in doc.sets.items()},
+                   set_params={(new if k == old else k): v for k, v in doc.set_params.items()})
+    result2 = result.model_copy(update={"sets": {(new if k == old else k): v for k, v in result.sets.items()}})
+    entries = {e.name: e for e in residues(doc2, result2, alpha=1.0)}
+    assert entries[new].value is None and "several residues" in entries[new].note
+    _, report = write_pdb(_pdb([430, 433]), list(entries.values()))
+    assert 430 not in report["residues_with_value"]  # (433 has data of its own in this input)
+
+
+def test_minimum_and_maximum_of_the_scale(fitted):
+    doc, result = fitted
+    entries = {e.name: e for e in residues(doc, result, alpha=1.0, minimum=2.0)}
+    assert entries["430-HN"].value > 2.0 and entries["424-HN"].value is None
+    assert "below the minimum" in entries["424-HN"].note
+    made = build(doc, result, _pdb([430]), "out", alpha=1.0, largest=2.5, smallest=1.0)
+    assert "minimum=1, maximum=2.5" in made["pml"] and "range 1,2.5" in made["cxc"]
+    assert made["report"]["smallest"] == 1.0 and made["report"]["largest"] == 2.5
+    with pytest.raises(ValueError, match="must be above"):
+        build(doc, result, _pdb([430]), "out", largest=1.0, smallest=3.0)
+
+
+def test_command_line_and_agent_tool_take_the_scale(tmp_path):
+    from test_servers import _call
+
+    pdb = tmp_path / "s.pdb"
+    pdb.write_text(_pdb(list(range(402, 439))))
+    main(["structure", str(EXAMPLE), str(pdb), "-o", str(tmp_path / "a"), "--starts", "5", "--min", "2", "--max", "4"])
+    assert "maximum=4" in (tmp_path / "a.pml").read_text() and "minimum=2" in (tmp_path / "a.pml").read_text()
+    failed, out = _call("map_structure", input=str(EXAMPLE), pdb=str(pdb), output_prefix=str(tmp_path / "b"), starts=5,
+                        min_value=2.0, max_value=4.0)
+    assert not failed and out["largest"] == 4.0 and out["smallest"] == 2.0

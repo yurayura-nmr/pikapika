@@ -111,12 +111,22 @@ def _parameter(params: dict, wanted: str) -> float | None:
     return matches[0] if len(matches) == 1 else None
 
 
+MERGED = re.compile(r"[+&,/;]")  # "A116+I218": one peak for two residues
+
+
 def residues(doc: InputFile, result: FitResult, quantity: str = "rex", field: float | None = None,
-             alpha: float = 0.01, offset: int = 0) -> list[Residue]:
-    """One entry per data set: the value to show (None where there is none), its p-value and a note."""
+             alpha: float = 0.01, offset: int = 0, minimum: float | None = None) -> list[Residue]:
+    """One entry per data set: the value to show (None where there is none), its p-value and a note.
+
+    A name that holds several residues (overlapped peaks, "A116+I218") gets no value: the dispersion cannot be assigned
+    to one of them, and colouring only the first would mislead. `minimum`: values below it are not shown."""
     out = []
     for name in doc.sets:
         number = residue_number(name)
+        if MERGED.search(name):
+            out.append(Residue(name, (number or 0) + offset, None, None,
+                               "several residues in the name (overlapped peaks): not shown"))
+            continue
         if number is None or name not in result.sets:
             out.append(Residue(name, 0, None, None, "no residue number in the name" if number is None else "not fitted"))
             continue
@@ -136,6 +146,8 @@ def residues(doc: InputFile, result: FitResult, quantity: str = "rex", field: fl
         if doc.function.startswith("CPMG") and alpha < 1 and (p is None or p > alpha):
             out.append(Residue(name, number + offset, None, p,
                                "not tested (too few points)" if p is None else f"no dispersion (p = {p:.2g})"))
+        elif minimum is not None and value < minimum:
+            out.append(Residue(name, number + offset, None, p, f"below the minimum ({value:.3g} < {minimum:g})"))
         else:
             out.append(Residue(name, number + offset, float(value), p))
     return out
@@ -177,20 +189,20 @@ def write_pdb(pdb_text: str, entries: list[Residue], chains: str | None = None) 
     return "".join(lines), report
 
 
-def pymol_script(pdb_name: str, largest: float, label: str) -> str:
+def pymol_script(pdb_name: str, largest: float, label: str, lowest: float = 0.0) -> str:
     return (f"# {label}: the B-factor of every atom is the value of its residue; 0 = no value\n"
             f"load {pdb_name}, structure\n"
             "hide everything\nshow cartoon, structure\n"
-            f"spectrum b, yellow_red, selection=(structure and b>0), minimum=0, maximum={largest:.6g}\n"
+            f"spectrum b, yellow_red, selection=(structure and b>0), minimum={lowest:.6g}, maximum={largest:.6g}\n"
             "color grey70, (structure and b=0)\n"
             "bg_color white\nset cartoon_fancy_helices, 1\n")
 
 
-def chimerax_script(pdb_name: str, largest: float, label: str) -> str:
+def chimerax_script(pdb_name: str, largest: float, label: str, lowest: float = 0.0) -> str:
     return (f"# {label}: the B-factor of every atom is the value of its residue; 0 = no value\n"
             f"open {pdb_name}\n"
             "hide atoms\ncartoon\n"
-            f"color byattribute bfactor palette yellow:red range 0,{largest:.6g} target c\n"
+            f"color byattribute bfactor palette yellow:red range {lowest:.6g},{largest:.6g} target c\n"
             "color @@bfactor=0 lightgray target c\n"
             "set bgColor white\n")
 
@@ -204,20 +216,24 @@ def table(entries: list[Residue], label: str) -> str:
 
 
 def build(doc: InputFile, result: FitResult, pdb_text: str, stem: str, quantity: str = "rex", field: float | None = None,
-          alpha: float = 0.01, offset: int = 0, chains: str | None = None, largest: float | None = None) -> dict:
+          alpha: float = 0.01, offset: int = 0, chains: str | None = None, largest: float | None = None,
+          smallest: float | None = None) -> dict:
     """All files for one structure: {"pdb": text, "pml": ..., "cxc": ..., "csv": ..., "report": {...}} (names by `stem`)."""
-    entries = residues(doc, result, quantity, field, alpha, offset)
+    entries = residues(doc, result, quantity, field, alpha, offset, smallest)
     label = "Rex (1/s)" if quantity.lower() == "rex" else quantity.upper()
     text, report = write_pdb(pdb_text, entries, chains)
     shown = [e.value for e in entries if e.value is not None]
     top = largest if largest else (max(shown) if shown else 1.0)
+    bottom = smallest or 0.0
+    if top <= bottom:
+        raise ValueError(f"the top of the colour scale ({top:g}) must be above the bottom ({bottom:g})")
     pdb_name = f"{stem}.pdb"
     if quantity.lower() == "rex":
         used = {rex_of_fit(doc, result, e.name, field)[1] for e in entries if e.number and e.name in result.sets and e.value is not None}
         report["field_ratio"] = sorted(used)
-    report.update({"quantity": label, "largest": top, "alpha": alpha,
+    report.update({"quantity": label, "largest": top, "smallest": bottom, "alpha": alpha,
                    "no_value": [{"set": e.name, "why": e.note} for e in entries if e.value is None]})
-    return {"pdb": text, "pml": pymol_script(pdb_name, top, label), "cxc": chimerax_script(pdb_name, top, label),
+    return {"pdb": text, "pml": pymol_script(pdb_name, top, label, bottom), "cxc": chimerax_script(pdb_name, top, label, bottom),
             "csv": table(entries, label), "report": report}
 
 

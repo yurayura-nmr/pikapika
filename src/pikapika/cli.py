@@ -42,11 +42,12 @@ def _structure(args) -> None:
         result = (FitResult.model_validate_json(args.result.read_text(encoding="utf-8")) if args.result
                   else fit(doc, starts=args.starts, seed=args.seed))
         r = write_files(doc, result, args.pdb, args.output, args.overwrite, quantity=args.quantity, field=args.field,
-                        alpha=args.alpha, offset=args.offset, chains=args.chains, largest=args.largest)
+                        alpha=args.alpha, offset=args.offset, chains=args.chains, largest=args.largest,
+                        smallest=args.smallest)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"structure: {exc}") from None
     print(f"{r['quantity']}: {len(r['residues_with_value'])} of {r['residues_in_structure']} residues of the structure have a value "
-          f"(largest {r['largest']:.4g}); colour scale 0 to {r['largest']:.4g}")
+          f"(largest {r['largest']:.4g}); colour scale {r['smallest']:.4g} to {r['largest']:.4g}")
     if r.get("field_ratio"):
         print("taken from field ratio " + ", ".join(f"{x:g}" for x in r["field_ratio"]))
     for item in r["no_value"]:
@@ -117,7 +118,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="residues whose fit is not better than a flat line with this p-value get no value (default 0.01; 1 keeps all)")
     t.add_argument("--offset", type=int, default=0, help="added to the residue numbers of the data sets to match the structure")
     t.add_argument("--chains", help="letters of the chains to colour (default all)")
-    t.add_argument("--max", type=float, dest="largest", help="value at the top of the colour scale (default the largest)")
+    t.add_argument("--max", type=float, dest="largest", help="value at the top of the colour scale (default the largest), so that one large value does not make the rest look alike")
+    t.add_argument("--min", type=float, dest="smallest", help="residues below this value get no value; it is also the bottom of the colour scale (default 0)")
     t.add_argument("--starts", type=int, default=30)
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--overwrite", action="store_true")

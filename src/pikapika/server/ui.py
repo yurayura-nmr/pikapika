@@ -214,7 +214,8 @@ def _structure(state: State, pdb: bytes, query: dict) -> tuple[bytes, str]:
     field = query.get("field", "")
     made = build(state.doc, state.result, pdb.decode("latin-1"), stem, query.get("quantity", "rex") or "rex",
                  float(field) if field else None, float(query.get("alpha", "0.01") or 0.01),
-                 int(query.get("offset", "0") or 0), query.get("chains") or None)
+                 int(query.get("offset", "0") or 0), query.get("chains") or None,
+                 float(query["max"]) if query.get("max") else None, float(query["min"]) if query.get("min") else None)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         for key, ext in (("pdb", ".pdb"), ("pml", ".pml"), ("cxc", ".cxc"), ("csv", ".csv")):
@@ -222,7 +223,7 @@ def _structure(state: State, pdb: bytes, query: dict) -> tuple[bytes, str]:
         report = made["report"]
         archive.writestr(stem + "_readme.txt", (
             f"{report['quantity']} on the structure: {len(report['residues_with_value'])} of "
-            f"{report['residues_in_structure']} residues have a value (colour scale 0 to {report['largest']:.4g}).\n"
+            f"{report['residues_in_structure']} residues have a value (colour scale {report['smallest']:.4g} to {report['largest']:.4g}).\n"
             "Open the .pml in PyMOL or the .cxc in ChimeraX, with the .pdb in the same folder. 0 in the B-factor column "
             "means no value.\nResidues without a value, and why:\n" +
             "".join(f"  {item['set']}: {item['why']}\n" for item in report["no_value"]) +

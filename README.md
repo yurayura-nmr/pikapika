@@ -260,7 +260,11 @@ This fits the input (or reads a fit saved with `fit --json` and `--result`) and 
 the B-factor column, 0 = no value), `rex.pml` (PyMOL), `rex.cxc` (ChimeraX) and `rex.csv`. Open the `.pml` in PyMOL or the `.cxc`
 in ChimeraX with the `.pdb` in the same folder. Residues are matched by the number at the start of the data set name (`408-HN`
 is residue 408); `--offset N` shifts the numbers, `--chains A` colours only some chains, and `--quantity KEX` (or `DW`, `PAPB`)
-colours by a fitted parameter instead. The command lists the residues that got no value and the data sets whose residue is not
+colours by a fitted parameter instead. `--max` sets the top of the colour scale (so that one large value does not make all the
+others look alike) and `--min` hides residues below a value and sets the bottom of the scale; both are boxes in the web page and
+arguments of the agent tool (`max_value`, `min_value`). A data set whose name holds several residues (an overlapped peak such
+as `A116+I218`) gets no value, since the dispersion cannot be assigned to one of them; the list of residues without a value
+says so. The command lists the residues that got no value and the data sets whose residue is not
 in the structure. In the web page, the same is under "Colour a structure by a fitted value" below the results (step 7 above);
 the agent tool is `map_structure`. Open the files in a viewer you already use (PyMOL, ChimeraX); the scripts colour residues with
 a value from yellow (0) to red (the largest value, or `--max`) and the others grey.
