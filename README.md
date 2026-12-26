@@ -126,6 +126,17 @@ ChimeraX. By default the value is Rex of the fitted curve (see "Colour a structu
 
 ![Step 7: colour a structure by Rex](docs/img/walk-8-structure.png)
 
+**Look at it in the page (optional).** "Show in 3D" draws the same colouring in the page: rotate with the mouse, zoom with the
+wheel, hover a residue for its value, and click a coloured residue to open its dispersion curve (the residue of the data set
+that is open in the table is marked in black). This needs a viewer that is not part of pikapika: the first time, the page asks
+before it downloads one file (NGL, MIT licence, 1.3 MB, from the jsDelivr CDN, checked against a fixed SHA-256); after that it
+works offline. Nothing about your data is sent. `pikapika viewer` says whether it is installed and where the file goes, and
+`pikapika viewer --install` downloads it from the command line. On a computer without internet, put NGL 2.5.0
+(`https://cdn.jsdelivr.net/npm/ngl@2.5.0/dist/ngl.js`) at the path that `pikapika viewer` shows, or name it in the environment
+variable `PIKAPIKA_NGL`.
+
+![The 3D view: Rex of the fitted curve for the cyclic diubiquitin example data, shown on ubiquitin (PDB 1UBQ)](docs/img/walk-9-viewer.png)
+
 **Other series, for example temperature.** A series against temperature (linear or parabola) is fitted in the same
 page with `FUNCTION LINEAR` or `PARABOLA` (see below). This is the same page after fitting three residues:
 

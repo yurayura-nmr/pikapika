@@ -65,6 +65,11 @@ svg { width:100%; height:auto; display:block; margin-bottom:14px; }
 svg text { fill:var(--muted); font-size:11px; }
 .legend { display:flex; gap:14px; font-size:12px; flex-wrap:wrap; }
 .legend i { display:inline-block; width:10px; height:10px; margin-right:5px; }
+#viewer { width:100%; height:460px; border:1px solid var(--grid); border-radius:6px; background:#fff; }
+#viewer-info { font-size:12px; color:var(--muted); min-height:1.4em; margin:2px 0 4px; }
+#viewer-legend { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+#viewer-legend i { display:inline-block; width:110px; height:10px; border-radius:2px; background:linear-gradient(90deg,#ffff00,#ff0000); }
+#viewer-legend b { display:inline-block; width:10px; height:10px; border-radius:2px; background:#bbb; margin-left:8px; }
 #tip { position:fixed; pointer-events:none; background:var(--card); border:1px solid var(--grid);
   border-radius:6px; padding:4px 8px; font-size:12px; display:none; white-space:pre; }
 #peak { position:fixed; left:16px; bottom:16px; background:var(--bg); border:1px solid var(--grid); border-radius:8px;
@@ -218,6 +223,22 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
       <label title="Top of the colour scale. Empty: the largest value. Set it when one large value makes the others look alike">maximum <input type="number" id="structure-max" step="any" style="width:5em"></label>
       <label title="Letters of the chains to colour; empty: all">chains <input type="text" id="structure-chains" style="width:4em"></label>
       <button id="structure-go">Download structure files (zip)</button>
+      <button id="structure-show" title="Rotate the structure here (needs the optional 3D viewer, downloaded once on request)">Show in 3D</button>
+    </div>
+    <div id="viewer-install" class="warn" hidden>
+      The 3D viewer is an optional extra and is not installed. It is one file, <span id="viewer-what"></span>, downloaded once
+      from <span id="viewer-host"></span> and checked against a fixed checksum; nothing about your data is sent.
+      <button id="viewer-download">Download the viewer</button>
+    </div>
+    <div id="viewer-box" hidden>
+      <div class="row" style="margin:6px 0">
+        <span id="viewer-legend"></span>
+        <button id="viewer-reset">Reset view</button>
+        <button id="viewer-spin">Spin</button>
+        <button id="viewer-close">Close</button>
+      </div>
+      <div id="viewer-info">Rotate with the mouse, zoom with the wheel. Click a coloured residue to open its curve.</div>
+      <div id="viewer"></div>
     </div>
   </details>
   <div id="main">
@@ -995,6 +1016,7 @@ async function select(name) {
   $("plots").replaceChildren();
   for (const series of detail.panels) draw(series, detail.x_label, detail.y_label);
   $("mhzbox").hidden = !detail.panels.some(panel => panel.some(s => /^field x|MHz/.test(s.label)));
+  markInViewer(name);
 }
 
 const NS = "http://www.w3.org/2000/svg";
@@ -1342,10 +1364,7 @@ $("structure-go").onclick = async () => {
   if (!file) { $("status").textContent = "Choose the structure (.pdb) first."; return; }
   $("structure-go").disabled = true;
   try {
-    const query = new URLSearchParams({ quantity: $("structure-quantity").value, offset: $("structure-offset").value || "0",
-                                         alpha: $("structure-alpha").value || "0.01", chains: $("structure-chains").value.trim(),
-                                         min: $("structure-min").value, max: $("structure-max").value });
-    const response = await api("/api/structure?" + query, { method: "POST", body: await file.arrayBuffer() });
+    const response = await api("/api/structure?" + structureQuery(), { method: "POST", body: await file.arrayBuffer() });
     const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition"))[1];
     saveAs(await response.blob(), name);
     $("status").textContent = "Structure files saved: open the .pml in PyMOL or the .cxc in ChimeraX.";
@@ -1354,6 +1373,93 @@ $("structure-go").onclick = async () => {
   }
   $("structure-go").disabled = false;
 };
+
+// the optional 3D viewer (NGL): fetched once on request, see pikapika/viewer.py
+let stage = null, markRep = null, viewed = null;
+async function loadViewer() {
+  if (window.NGL) return true;
+  const state = await getJSON("/api/viewer/status");
+  if (!state.installed) {
+    $("viewer-what").textContent = `NGL ${state.version} (${state.licence.split(",")[0]} licence, ${state.size})`;
+    $("viewer-host").textContent = state.host;
+    $("viewer-install").hidden = false;
+    return false;
+  }
+  $("viewer-install").hidden = true;
+  const url = URL.createObjectURL(new Blob([await (await api("/api/viewer.js")).text()], { type: "text/javascript" }));
+  await new Promise((resolve, reject) => {
+    const tag = document.createElement("script");
+    tag.src = url; tag.onload = resolve; tag.onerror = () => reject(new Error("the 3D viewer could not be loaded"));
+    document.head.appendChild(tag);
+  });
+  return true;
+}
+$("viewer-download").onclick = async () => {
+  $("viewer-download").disabled = true;
+  $("status").textContent = "Downloading the 3D viewer ...";
+  try { await api("/api/viewer/install", { method: "POST" }); await showStructure(); }
+  catch (error) { $("status").textContent = error.message; }
+  $("viewer-download").disabled = false;
+};
+function structureQuery() {
+  return new URLSearchParams({ quantity: $("structure-quantity").value, offset: $("structure-offset").value || "0",
+    alpha: $("structure-alpha").value || "0.01", chains: $("structure-chains").value.trim(),
+    min: $("structure-min").value, max: $("structure-max").value });
+}
+async function showStructure() {
+  const file = $("pdb").files[0];
+  if (!file) { $("status").textContent = "Choose the structure (.pdb) first."; return; }
+  if (!await loadViewer()) { $("status").textContent = "The 3D viewer needs a one-time download: see the note below."; return; }
+  const view = await (await api("/api/structure/view?" + structureQuery(), { method: "POST", body: await file.arrayBuffer() })).json();
+  viewed = { ...view, byNumber: new Map(view.residues.map(r => [r.number, r])), bySet: new Map(view.residues.map(r => [r.set, r])) };
+  const span = Math.max(view.max - view.min, 1e-9);
+  const colour = value => {  // yellow at the bottom of the scale, red at the top, grey: no value
+    if (!(value > 0)) return 0xbbbbbb;
+    const t = Math.min(1, Math.max(0, (value - view.min) / span));
+    return (255 << 16) | (Math.round(255 * (1 - t)) << 8);
+  };
+  $("viewer-box").hidden = false;
+  $("viewer-legend").replaceChildren();
+  $("viewer-legend").append(`${view.label}: ${fmt(view.min)}`, document.createElement("i"), fmt(view.max), document.createElement("b"), "no value");
+  if (stage) stage.dispose();
+  spinning = false; markRep = null;
+  stage = new NGL.Stage("viewer", { backgroundColor: "white", tooltip: false });
+  stage.mouseControls.remove("clickPick-left");  // a click opens the curve; it should not also move the view
+  const scheme = NGL.ColormakerRegistry.addScheme(function () { this.atomColor = atom => colour(atom.bfactor); });
+  const component = await stage.loadFile(new Blob([view.pdb], { type: "text/plain" }), { ext: "pdb" });
+  component.addRepresentation("cartoon", { color: scheme, smoothSheet: true });
+  stage.handleResize();
+  component.autoView();
+  stage.signals.hovered.add(hit => {
+    const atom = hit && hit.atom;
+    const found = atom && viewed.byNumber.get(atom.resno);
+    $("viewer-info").textContent = !atom ? "" : found
+      ? `${atom.resname} ${atom.resno} (${found.set}): ${view.label} ${fmt(found.value)}. Click to open its curve.`
+      : `${atom.resname} ${atom.resno}: no value`;
+  });
+  stage.signals.clicked.add(hit => {
+    const found = hit && hit.atom && viewed.byNumber.get(hit.atom.resno);
+    if (found) select(found.set);
+  });
+  const lost = view.not_in_structure.length ? ` Not in the structure (check the number offset): ${view.not_in_structure.join(", ")}.` : "";
+  $("status").textContent = `${view.residues.length} residues have a value.${lost}`;
+}
+$("structure-show").onclick = async () => {
+  $("structure-show").disabled = true;
+  try { await showStructure(); } catch (error) { $("status").textContent = error.message; }
+  $("structure-show").disabled = false;
+};
+$("viewer-reset").onclick = () => stage && stage.autoView(300);
+let spinning = false;
+$("viewer-spin").onclick = () => { if (stage) { spinning = !spinning; stage.setSpin(spinning); } };
+$("viewer-close").onclick = () => { if (stage) { stage.dispose(); stage = null; } $("viewer-box").hidden = true; };
+// mark the residue of the data set that is open in the table
+function markInViewer(name) {
+  if (!stage || !viewed) return;
+  const found = viewed.bySet.get(name), component = stage.compList[0];
+  if (markRep) { component.removeRepresentation(markRep); markRep = null; }
+  if (found) markRep = component.addRepresentation("licorice", { sele: String(found.number), color: "black", radius: 0.25 });
+}
 
 // a fit that finished before the page was (re)loaded is still shown; an input file named on the command line is opened
 async function start() {

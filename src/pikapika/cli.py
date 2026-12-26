@@ -123,6 +123,8 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--starts", type=int, default=30)
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--overwrite", action="store_true")
+    v = sub.add_parser("viewer", help="the optional 3D viewer of the web page (NGL): show where it is, or download it once")
+    v.add_argument("--install", action="store_true", help="download NGL once (about 1.3 MB) and keep it")
     sub.add_parser("mcp", help="serve the agent tools over stdin/stdout (Model Context Protocol)")
     args = p.parse_args(argv)
     if args.command == "extract":
@@ -133,6 +135,18 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "structure":
         _structure(args)
+        return
+    if args.command == "viewer":
+        from . import viewer
+
+        if args.install:
+            try:
+                print(f"NGL {viewer.VERSION} saved at {viewer.install()}")
+            except ValueError as exc:
+                raise SystemExit(f"viewer: {exc}") from None
+        else:
+            print(f"NGL {viewer.VERSION} ({viewer.LICENCE}): {'installed' if viewer.available() else 'not installed'}; "
+                  f"file: {viewer.path()}\nTo download it once: pikapika viewer --install")
         return
     if args.version:
         from . import __version__

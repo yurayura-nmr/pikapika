@@ -201,21 +201,33 @@ def _download(state: State, kind: str, ylim: tuple[float, float] | None = None,
         return path.read_bytes(), path.name
 
 
+def _made(state: State, pdb: bytes, query: dict, stem: str) -> dict:
+    from ..structure import build
+
+    if state.result is None:
+        raise ValueError("no result yet: fit first")
+    field = query.get("field", "")
+    return build(state.doc, state.result, pdb.decode("latin-1"), stem, query.get("quantity", "rex") or "rex",
+                 float(field) if field else None, float(query.get("alpha", "0.01") or 0.01),
+                 int(query.get("offset", "0") or 0), query.get("chains") or None,
+                 float(query["max"]) if query.get("max") else None, float(query["min"]) if query.get("min") else None)
+
+
+def _structure_view(state: State, pdb: bytes, query: dict) -> dict:
+    """What the page's 3D viewer needs: the PDB with the values as B-factors, the scale, and which data set is where."""
+    made = _made(state, pdb, query, "view")
+    report = made["report"]
+    return {"pdb": made["pdb"], "label": report["quantity"], "min": report["smallest"], "max": report["largest"],
+            "residues": made["values"], "no_value": report["no_value"], "not_in_structure": report["not_in_structure"]}
+
+
 def _structure(state: State, pdb: bytes, query: dict) -> tuple[bytes, str]:
     """A zip with the structure coloured by a fitted value: PDB with B-factors, PyMOL and ChimeraX scripts, a table."""
     import io
     import zipfile
 
-    from ..structure import build
-
-    if state.result is None:
-        raise ValueError("no result yet: fit first")
     stem = (Path(state.name).stem or "fit") + "_structure"
-    field = query.get("field", "")
-    made = build(state.doc, state.result, pdb.decode("latin-1"), stem, query.get("quantity", "rex") or "rex",
-                 float(field) if field else None, float(query.get("alpha", "0.01") or 0.01),
-                 int(query.get("offset", "0") or 0), query.get("chains") or None,
-                 float(query["max"]) if query.get("max") else None, float(query["min"]) if query.get("min") else None)
+    made = _made(state, pdb, query, stem)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         for key, ext in (("pdb", ".pdb"), ("pml", ".pml"), ("cxc", ".cxc"), ("csv", ".csv")):
@@ -301,6 +313,18 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/start":
                 name, text = state.start_input or ("", "")
                 return self._json({"name": name, "input": text})
+            if url.path == "/api/viewer/status":
+                from .. import viewer
+
+                return self._json({"installed": viewer.available(), "version": viewer.VERSION, "licence": viewer.LICENCE,
+                                   "host": "cdn.jsdelivr.net", "size": "1.3 MB", "file": str(viewer.path())})
+            if url.path == "/api/viewer.js":
+                from .. import viewer
+
+                code = viewer.read()
+                if code is None:
+                    return self._json({"error": "the 3D viewer is not installed"}, 404)
+                return self._send(code, "text/javascript; charset=utf-8")
             if url.path == "/api/picks":
                 if query.get("download") == "1":
                     body, name = state.picks_file(float(query.get("sigma", "8")))
@@ -357,7 +381,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if not self._allowed():
             return self._json({"error": STALE}, 403)
-        if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract", "/api/attach", "/api/repick", "/api/structure"}:
+        if url.path not in {"/api/fit", "/api/inspect", "/api/input", "/api/upload", "/api/extract", "/api/attach", "/api/repick", "/api/structure", "/api/structure/view",
+                        "/api/viewer/install"}:
             return self._json({"error": "not found"}, 404)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         try:
@@ -367,9 +392,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._repick(query)
             if url.path == "/api/attach":
                 return self._attach(query, parse_qs(url.query).get("set", []))
+            if url.path == "/api/viewer/install":  # the only request of pikapika that goes to the internet, and only on a click
+                from .. import viewer
+
+                try:
+                    viewer.install()
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, 502)
+                return self._json({"installed": True})
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= MAX_UPLOAD:
                 raise ValueError("the file is empty or too large")
+            if url.path == "/api/structure/view":
+                try:
+                    return self._json(_structure_view(self.state, self.rfile.read(size), query))
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, 400)
             if url.path == "/api/structure":
                 try:
                     body, name = _structure(self.state, self.rfile.read(size), query)

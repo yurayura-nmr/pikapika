@@ -233,8 +233,9 @@ def build(doc: InputFile, result: FitResult, pdb_text: str, stem: str, quantity:
         report["field_ratio"] = sorted(used)
     report.update({"quantity": label, "largest": top, "smallest": bottom, "alpha": alpha,
                    "no_value": [{"set": e.name, "why": e.note} for e in entries if e.value is None]})
+    values = [{"number": e.number, "set": e.name, "value": e.value, "p": e.p_value} for e in entries if e.value is not None]
     return {"pdb": text, "pml": pymol_script(pdb_name, top, label, bottom), "cxc": chimerax_script(pdb_name, top, label, bottom),
-            "csv": table(entries, label), "report": report}
+            "csv": table(entries, label), "report": report, "values": values}
 
 
 EXTENSIONS = {"pdb": ".pdb", "pml": ".pml", "cxc": ".cxc", "csv": ".csv"}
