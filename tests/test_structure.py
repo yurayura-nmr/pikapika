@@ -130,7 +130,7 @@ def test_rex_is_only_for_cpmg(tmp_path):
 def test_build_makes_all_files(fitted):
     doc, result = fitted
     made = build(doc, result, _pdb([424]), "out")
-    assert set(made) == {"pdb", "pml", "cxc", "csv", "report"}
+    assert set(made) == {"pdb", "pml", "cxc", "csv", "report", "values"}
     assert "load out.pdb" in made["pml"] and "open out.pdb" in made["cxc"]
     assert made["csv"].splitlines()[0].startswith("set,residue,Rex")
     assert made["report"]["field_ratio"]
