@@ -68,8 +68,8 @@ svg text { fill:var(--muted); font-size:11px; }
 #viewer { width:100%; height:460px; border:1px solid var(--grid); border-radius:6px; background:#fff; }
 #viewer-info { font-size:12px; color:var(--muted); min-height:1.4em; margin:2px 0 4px; }
 #viewer-legend { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
-#viewer-legend i { display:inline-block; width:110px; height:10px; border-radius:2px; background:linear-gradient(90deg,#ffff00,#ff0000); }
-#viewer-legend b { display:inline-block; width:10px; height:10px; border-radius:2px; background:#bbb; margin-left:8px; }
+#viewer-legend .bar { display:inline-block; width:110px; height:10px; border-radius:2px; background:linear-gradient(90deg,#ffff00,#ff0000); }
+#viewer-legend .none { display:inline-block; width:10px; height:10px; border-radius:2px; background:#bbb; margin-left:8px; }
 #tip { position:fixed; pointer-events:none; background:var(--card); border:1px solid var(--grid);
   border-radius:6px; padding:4px 8px; font-size:12px; display:none; white-space:pre; }
 #peak { position:fixed; left:16px; bottom:16px; background:var(--bg); border:1px solid var(--grid); border-radius:8px;
@@ -213,7 +213,7 @@ h2.step { font-size:15px; margin:20px 0 8px; padding-top:10px; border-top:1px so
   </div>
   <details id="structure" hidden>
     <summary>Colour a structure by a fitted value (PDB)</summary>
-    <p>Rex is taken from the fitted curve (model R2,eff at the lowest minus the highest CPMG frequency), not from the data. A residue whose fit is not better than a flat line gets no value. You get a zip with the PDB (the value of each residue in the B-factor column, 0 = none) and scripts for PyMOL and ChimeraX.</p>
+    <p><i>R</i><sub>ex</sub> is taken from the fitted curve (model <i>R</i><sub>2,eff</sub> at the lowest minus the highest CPMG frequency), not from the data. A residue whose fit is not better than a flat line gets no value. You get a zip with the PDB (the value of each residue in the B-factor column, 0 = none) and scripts for PyMOL and ChimeraX.</p>
     <div class="row">
       <label>Structure (.pdb) <input type="file" id="pdb" accept=".pdb,.ent"></label>
       <label>Colour by <select id="structure-quantity"></select></label>
@@ -1354,7 +1354,7 @@ document.querySelectorAll("[data-kind]").forEach(button => button.onclick = asyn
 function offerStructure() {
   const params = summary.sets.length ? Object.keys(summary.sets[0].params) : [];
   const options = [];
-  if (summary.function.startsWith("CPMG")) options.push(["rex", "Rex (from the fitted curve)"]);
+  if (summary.function.startsWith("CPMG")) options.push(["rex", "R\u2091\u2093 (from the fitted curve)"]);
   params.forEach(name => options.push([name, name]));
   $("structure-quantity").replaceChildren(...options.map(([value, text]) => new Option(text, value)));
   $("structure").hidden = !options.length;
@@ -1401,6 +1401,20 @@ $("viewer-download").onclick = async () => {
   catch (error) { $("status").textContent = error.message; }
   $("viewer-download").disabled = false;
 };
+// "Rex", "R2,eff" and "(1/s)" as they are written on paper: italic R, subscript
+function typeset(text) {
+  const out = document.createDocumentFragment();
+  const words = /Rex|R2,eff|\(1\/s\)/g;
+  let last = 0, match;
+  while ((match = words.exec(text))) {
+    out.append(text.slice(last, match.index));
+    if (match[0] === "(1/s)") out.append("(s\u207b\u00b9)");
+    else out.append(el("i", "R"), el("sub", match[0].slice(1)));
+    last = match.index + match[0].length;
+  }
+  out.append(text.slice(last));
+  return out;
+}
 function structureQuery() {
   return new URLSearchParams({ quantity: $("structure-quantity").value, offset: $("structure-offset").value || "0",
     alpha: $("structure-alpha").value || "0.01", chains: $("structure-chains").value.trim(),
@@ -1420,7 +1434,10 @@ async function showStructure() {
   };
   $("viewer-box").hidden = false;
   $("viewer-legend").replaceChildren();
-  $("viewer-legend").append(`${view.label}: ${fmt(view.min)}`, document.createElement("i"), fmt(view.max), document.createElement("b"), "no value");
+  const name = el("span"), bar = el("span"), none = el("span");
+  name.append(typeset(`${view.label}:`));  // one item, so that the flex gap does not split the symbol
+  bar.className = "bar"; none.className = "none";
+  $("viewer-legend").append(name, fmt(view.min), bar, fmt(view.max), none, "no value");
   if (stage) stage.dispose();
   spinning = false; markRep = null;
   stage = new NGL.Stage("viewer", { backgroundColor: "white", tooltip: false });
@@ -1433,9 +1450,9 @@ async function showStructure() {
   stage.signals.hovered.add(hit => {
     const atom = hit && hit.atom;
     const found = atom && viewed.byNumber.get(atom.resno);
-    $("viewer-info").textContent = !atom ? "" : found
+    $("viewer-info").replaceChildren(typeset(!atom ? "" : found
       ? `${atom.resname} ${atom.resno} (${found.set}): ${view.label} ${fmt(found.value)}. Click to open its curve.`
-      : `${atom.resname} ${atom.resno}: no value`;
+      : `${atom.resname} ${atom.resno}: no value`));
   });
   stage.signals.clicked.add(hit => {
     const found = hit && hit.atom && viewed.byNumber.get(hit.atom.resno);

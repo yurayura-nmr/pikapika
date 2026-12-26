@@ -122,7 +122,7 @@ replaces the point and fits again).
 
 **7. Show the dispersion on a structure (optional, CPMG).** Below the results, "Colour a structure by a fitted value" takes a
 PDB file and gives a zip with the structure (the value of each residue in the B-factor column) and scripts for PyMOL and
-ChimeraX. By default the value is Rex of the fitted curve (see "Colour a structure by Rex" below).
+ChimeraX. By default the value is *R*<sub>ex</sub> of the fitted curve (see "Colour a structure by *R*<sub>ex</sub>" below).
 
 ![Step 7: colour a structure by Rex](docs/img/walk-8-structure.png)
 
@@ -256,10 +256,10 @@ reference plane with a + on every pick (the threshold can be changed, the list c
 and make an input" then uses these picks.
 The page can also read such a file ("CPMG with two fields, noise boxes, or a ready list.in?").
 
-## Colour a structure by Rex
+## Colour a structure by *R*<sub>ex</sub>
 
-If you have a structure (PDB file), pikapika can show where the dispersion is. `Rex` is taken from the *fitted* curve (the
-model R2,eff at the lowest minus the highest CPMG frequency of the residue's data, in one field; the highest field unless
+If you have a structure (PDB file), pikapika can show where the dispersion is. *R*<sub>ex</sub> is taken from the *fitted* curve (the
+model *R*<sub>2,eff</sub> at the lowest minus the highest CPMG frequency of the residue's data, in one field; the highest field unless
 `--field` says otherwise), which is less noisy than the difference of two measured points. A residue whose fit is not clearly
 better than a flat line (F-test, p > 0.01; change it with `--alpha`) gets no value, so noise does not colour the structure.
 
@@ -286,7 +286,7 @@ a value from yellow (0) to red (the largest value, or `--max`) and the others gr
 claude mcp add pikapika -- pikapika mcp
 ```
 
-The tools are `list_models`, `inspect_input`, `get_sharing`, `fit`, `compare`, `map_structure` (Rex on a structure), `get_set` and `plot`. `fit` can also change the model and the sharing
+The tools are `list_models`, `inspect_input`, `get_sharing`, `fit`, `compare`, `map_structure` (*R*<sub>ex</sub> on a structure), `get_set` and `plot`. `fit` can also change the model and the sharing
 (local, global, groups, fixed values, ranges), and `compare` weighs two saved fits against each other (AIC, BIC, F-test). They read and write files on your machine,
 and what they return goes to the model the agent uses: consider that before using unpublished data.
 

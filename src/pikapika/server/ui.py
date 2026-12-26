@@ -298,6 +298,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        if url.path == "/favicon.ico":  # browsers ask without the token; there is no icon
+            return self._send(b"", "image/x-icon", 204)
         if url.path == "/":
             if not self._allowed(need_token=False):
                 return self._json({"error": "forbidden"}, 403)
